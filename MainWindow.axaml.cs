@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -9,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -18,6 +21,7 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
@@ -34,6 +38,12 @@ public partial class MainWindow : Window
     private TextBlock? _displayLine;          // Anzeigezeile unter dem Rechtsklick (Copy to Clipboard)
     private StationItem? _editing;
     private (string Name, string Url) _editBackup;
+    private readonly ObservableCollection<HistoryEntry> _history = [];
+    private int _historySortColumn;           // 0 = Zeit, 1 = Sender, 2 = Titel
+    private bool _historyAscending;           // Normalzustand: nach Zeit absteigend (neueste oben)
+    private string? _lastTagText;             // zuletzt angezeigter Titel; Wiederholungen derselben Metadaten nicht protokollieren
+    private TimeSpan _totalPlayed;            // Spielzeit der Sitzung ohne den laufenden Sender
+    private int _previousTab;
 
     public MainWindow()
     {
@@ -53,6 +63,11 @@ public partial class MainWindow : Window
         StationGrid.ItemsSource = _rows;
         RefreshStationButtons();
         SetVolume(_settings.Volume);
+        HistoryList.ItemsSource = _history;
+        LogHistoryCheck.IsChecked = _settings.LogHistory;
+        AutosaveUpDown.Value = _settings.LogHistory ? Math.Clamp(_settings.SaveHistory, 0, 9) : 0;
+        UpdateHistoryHeaders();
+        UpdateHistoryButtons();
 
         _player.TagsChanged += Player_TagsChanged;
         _player.ConnectionLost += Player_ConnectionLost;
@@ -74,6 +89,7 @@ public partial class MainWindow : Window
     {
         EndEdit(true);
         if (_stationsChanged) { StationStore.Save(_rows); }
+        AutosaveHistory();
         _settings.Save();
         _levelTimer.Stop();
         _player.TagsChanged -= Player_TagsChanged;
@@ -84,25 +100,35 @@ public partial class MainWindow : Window
 
     private void MainTabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(e.Source, MainTabs) || StationGrid is null) { return; } // auch die Senderliste meldet SelectionChanged
-        if (MainTabs.SelectedIndex == 0)
+        if (!ReferenceEquals(e.Source, MainTabs) || StationGrid is null || HistoryList is null) { return; } // auch Listen melden SelectionChanged
+        var tab = MainTabs.SelectedIndex;
+        if (_previousTab == StationsTab) { EndEdit(true); }
+        if (_previousTab == HistoryTab && tab != HistoryTab) { SortHistoryNormal(); } // wie in der Windows-Fassung
+        _previousTab = tab;
+        switch (tab)
         {
-            EndEdit(true);
-            if (_stationsChanged)
-            {
-                StationStore.Save(_rows);
-                _stationsChanged = false;
-                RefreshStationButtons();
-            }
-            SizeToContent = SizeToContent.WidthAndHeight; // der Player-Tab bestimmt die Fenstergröße
-            StatusText.Text = _initError ?? ReadyText;
-        }
-        else
-        {
-            SizeToContent = SizeToContent.Manual; // die anderen Tabs übernehmen die Größe des Player-Tabs
-            UpdateStationsStatus();
-            if (StationGrid.SelectedItem is null) { StationGrid.SelectedItem = _current ?? _rows.FirstOrDefault(); }
-            Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
+            case PlayerTab:
+                if (_stationsChanged)
+                {
+                    StationStore.Save(_rows);
+                    _stationsChanged = false;
+                    RefreshStationButtons();
+                }
+                SizeToContent = SizeToContent.WidthAndHeight; // der Player-Tab bestimmt die Fenstergröße
+                StatusText.Text = _initError ?? ReadyText;
+                break;
+            case StationsTab:
+                SizeToContent = SizeToContent.Manual; // die anderen Tabs übernehmen die Größe des Player-Tabs
+                UpdateStationsStatus();
+                if (StationGrid.SelectedItem is null) { StationGrid.SelectedItem = _current ?? _rows.FirstOrDefault(); }
+                Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
+                break;
+            case HistoryTab:
+                SizeToContent = SizeToContent.Manual;
+                UpdateHistoryButtons();
+                UpdateHistoryStatus();
+                Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
+                break;
         }
     }
 
@@ -114,9 +140,30 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (e.KeyModifiers == KeyModifiers.None && HandleTabKey(e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
         if (FocusManager?.GetFocusedElement() is TextBox) { return; } // Eingaben in der Senderliste nicht abfangen
-        if (MainTabs.SelectedIndex == 0) { HandlePlayerKey(e); }
-        else if (MainTabs.SelectedIndex == 1 && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
+        if (MainTabs.SelectedIndex == PlayerTab) { HandlePlayerKey(e); }
+        else if (MainTabs.SelectedIndex == StationsTab && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
+    }
+
+    /// <summary>Funktionstasten der Reiter wie in der Windows-Fassung: F4 Player, F2 Stations (dort: Zeile bearbeiten),
+    /// F5 History (dort: wieder nach Zeit sortieren).</summary>
+    private bool HandleTabKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.F4 when MainTabs.SelectedIndex != PlayerTab: MainTabs.SelectedIndex = PlayerTab; return true;
+            case Key.F2 when MainTabs.SelectedIndex != StationsTab: MainTabs.SelectedIndex = StationsTab; return true;
+            case Key.F5:
+                if (MainTabs.SelectedIndex != HistoryTab) { MainTabs.SelectedIndex = HistoryTab; }
+                else { SortHistoryNormal(); }
+                return true;
+            default: return false;
+        }
     }
 
     // ==== Player-Tab: Bedienung ====
@@ -203,8 +250,10 @@ public partial class MainWindow : Window
         var request = ++_playRequest;
         SetCurrent(station);
         _levelTimer.Stop();
+        _totalPlayed += _playTime.Elapsed;
         _playTime.Reset();
         _pausedSince = null;
+        _lastTagText = null;
         Level.Clear();
         StationText.Text = station.LongName;
         TitleText.Text = "-";
@@ -306,10 +355,17 @@ public partial class MainWindow : Window
         foreach (var row in _rows) { row.IsActive = row == station; }
     }
 
+    /// <summary>Zeigt den Titel und trägt ihn ins Protokoll ein – wie in der Windows-Fassung auch den Titel beim Verbinden.
+    /// Wiederholte Metadaten werden übergangen, ebenso der Sendername, den manche Sender vor dem ersten Titel schicken.</summary>
     private void ShowTitle()
     {
         if (_player.Tags is not { } tags) { return; }
-        TitleText.Text = _player.TagsFound || tags.ShowsStationName ? tags.ToString() : "-";
+        var stationNameOnly = tags.ShowsStationName;
+        var text = _player.TagsFound || stationNameOnly ? tags.ToString() : "-";
+        TitleText.Text = text;
+        if (text == _lastTagText) { return; }
+        _lastTagText = text;
+        if (_player.TagsFound && !stationNameOnly && !string.IsNullOrWhiteSpace(text) && _settings.LogHistory) { AddToHistory(text); }
     }
 
     private void UpdateInfoLine()
@@ -317,6 +373,7 @@ public partial class MainWindow : Window
         _shownSeconds = (int)_playTime.Elapsed.TotalSeconds;
         var time = _playTime.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
         InfoText.Text = _infoBase.Length > 0 ? _infoBase + ", " + time : time;
+        if (MainTabs.SelectedIndex == HistoryTab) { UpdateHistoryStatus(); } // Gesamtspielzeit in der Statuszeile
     }
 
     /// <summary>„MP3, 48 kHz, Stereo, 128 kbit/s“ wie lblD3 der Windows-Fassung (ohne Spielzeit).</summary>
@@ -387,7 +444,15 @@ public partial class MainWindow : Window
         if (_editing is not null && StationGrid.SelectedItem != _editing) { EndEdit(true); }
     }
 
-    private void StationGrid_DoubleTapped(object? sender, TappedEventArgs e) => BeginEdit(StationGrid.SelectedItem as StationItem);
+    /// <summary>Wie in der DataGridView der Windows-Fassung: Der erste Klick wählt die Zeile, ein Klick auf die bereits gewählte
+    /// Zeile bearbeitet die angeklickte Spalte (Name oder URL). Läuft vor der Auswahl durch die ListBox, sieht also die alte Auswahl.</summary>
+    private void StationRow_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Grid { DataContext: StationItem item } row || _editing is not null || e.KeyModifiers != KeyModifiers.None) { return; }
+        if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || item != StationGrid.SelectedItem) { return; }
+        var url = e.GetPosition(row).X >= row.ColumnDefinitions[0].ActualWidth + row.ColumnDefinitions[1].ActualWidth;
+        Dispatcher.UIThread.Post(() => BeginEdit(item, url));
+    }
 
     private void EditMenuItem_Click(object? sender, RoutedEventArgs e) => BeginEdit(StationGrid.SelectedItem as StationItem);
 
@@ -457,7 +522,7 @@ public partial class MainWindow : Window
         if (edit) { BeginEdit(station); }
     }
 
-    private void BeginEdit(StationItem? item)
+    private void BeginEdit(StationItem? item, bool url = false)
     {
         if (item is null || item == _editing) { return; }
         EndEdit(true);
@@ -468,7 +533,7 @@ public partial class MainWindow : Window
         StationGrid.ScrollIntoView(item);
         Dispatcher.UIThread.Post(() =>
         {
-            if (StationGrid.ContainerFromItem(item)?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(b => b.IsVisible) is { } box)
+            if (StationGrid.ContainerFromItem(item)?.GetVisualDescendants().OfType<TextBox>().Where(b => b.IsVisible).ElementAtOrDefault(url ? 1 : 0) is { } box)
             {
                 box.Focus();
                 box.SelectAll();
@@ -565,6 +630,228 @@ public partial class MainWindow : Window
     {
         if (MainTabs.SelectedIndex == 1) { StatusText.Text = $"{_rows.Count(r => !r.IsEmpty)} entries"; }
     }
+
+    // ==== History-Tab ====
+
+    private void AddToHistory(string song)
+    {
+        var entry = new HistoryEntry(DateTime.Now, _current?.ShortName ?? string.Empty, song);
+        if (_historySortColumn == 0 && !_historyAscending) { _history.Insert(0, entry); }
+        else
+        {
+            _history.Add(entry);
+            SortHistory();
+        }
+        UpdateHistoryButtons();
+        if (MainTabs.SelectedIndex == HistoryTab) { UpdateHistoryStatus(); }
+    }
+
+    private void LogHistoryCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        _settings.LogHistory = LogHistoryCheck.IsChecked == true;
+        if (!_settings.LogHistory && AutosaveUpDown is not null) { AutosaveUpDown.Value = 0; } // ohne Protokoll auch kein Speichern
+    }
+
+    private void AutosaveUpDown_ValueChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        _settings.SaveHistory = (int)(e.NewValue ?? 0);
+        if (_settings.SaveHistory > 0 && LogHistoryCheck is not null) { LogHistoryCheck.IsChecked = true; }
+    }
+
+    private void ClearHistoryButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _history.Clear();
+        UpdateHistoryButtons();
+        UpdateHistoryStatus();
+    }
+
+    private async void ExportHistoryButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_history.Count == 0) { return; }
+        if (!StorageProvider.CanSave)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Export to CSV", "No file dialog is available on this system.");
+            return;
+        }
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export to CSV",
+            SuggestedFileName = HistoryFiles.SuggestedFileName,
+            DefaultExtension = "csv",
+            FileTypeChoices = [CsvFileType],
+            SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
+        });
+        if (file?.TryGetLocalPath() is not { } path) { return; }
+        SortHistoryNormal();
+        try { HistoryFiles.Write(path, _history); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Export to CSV", ex.Message);
+        }
+        UpdateHistoryButtons();
+    }
+
+    private async void DeleteHistoryFilesButton_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = HistoryFiles.List();
+        if (files.Length == 0) { return; }
+        var heading = files.Length > 1 ? "Do you want to delete these files?" : "Do you want to delete this file?";
+        if (!await ConfirmDialog.AskAsync(this, heading, string.Join(Environment.NewLine, files.Select(Path.GetFileName)), "Delete", "Cancel")) { return; }
+        try
+        {
+            foreach (var file in files) { File.Delete(file); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Delete all files", ex.Message);
+        }
+        UpdateHistoryButtons();
+    }
+
+    private async void LoadHistoryButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!StorageProvider.CanOpen)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Load history", "No file dialog is available on this system.");
+            return;
+        }
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load history",
+            AllowMultiple = false,
+            FileTypeFilter = [CsvFileType],
+            SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(Log.ConfigDirectory),
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) { return; }
+        try
+        {
+            var entries = HistoryFiles.Read(path, out var skipped); // erst vollständig lesen: ein Lesefehler lässt die Liste stehen
+            _history.Clear();
+            foreach (var entry in entries) { _history.Add(entry); }
+            if (skipped > 0) { Log.Write($"LoadHistory: {skipped} unlesbare Zeile(n) in {path} übersprungen"); }
+            SortHistory();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Load history", ex.Message);
+        }
+        UpdateHistoryButtons();
+        UpdateHistoryStatus();
+    }
+
+    /// <summary>Klick auf einen Spaltenkopf: unsortierte Spalte aufsteigend, sortierte Spalte umkehren.</summary>
+    private void HistoryHeader_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not string tag || !int.TryParse(tag, out var column) || _history.Count == 0) { return; }
+        _historyAscending = column != _historySortColumn || !_historyAscending;
+        _historySortColumn = column;
+        SortHistory();
+    }
+
+    private void HistoryList_DoubleTapped(object? sender, TappedEventArgs e) => _ = CopyHistoryEntryAsync();
+
+    private void HistoryList_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+        {
+            RemoveSelectedHistoryEntries();
+            e.Handled = true;
+        }
+    }
+
+    private void HistoryMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e) => e.Cancel = HistoryList.SelectedItems?.Count is null or 0;
+
+    private async void HistoryGoogleMenuItem_Click(object? sender, RoutedEventArgs e)
+    {
+        if (HistoryList.SelectedItem is HistoryEntry { Song.Length: > 0 } entry)
+        {
+            await Launcher.LaunchUriAsync(new Uri("https://www.google.com/search?q=" + Uri.EscapeDataString(entry.Song.Trim())));
+        }
+    }
+
+    private void HistoryCopyMenuItem_Click(object? sender, RoutedEventArgs e) => _ = CopyHistoryEntryAsync();
+
+    private void HistoryRemoveMenuItem_Click(object? sender, RoutedEventArgs e) => RemoveSelectedHistoryEntries();
+
+    private async Task CopyHistoryEntryAsync()
+    {
+        if (HistoryList.SelectedItem is HistoryEntry entry && Clipboard is not null) { await Clipboard.SetTextAsync(entry.ClipboardText); }
+    }
+
+    private void RemoveSelectedHistoryEntries()
+    {
+        var selected = HistoryList.SelectedItems?.OfType<HistoryEntry>().ToList() ?? [];
+        if (selected.Count == 0) { return; }
+        var first = selected.Min(_history.IndexOf);
+        foreach (var entry in selected) { _history.Remove(entry); }
+        if (_history.Count > 0)
+        {
+            HistoryList.SelectedIndex = Math.Clamp(first - 1, 0, _history.Count - 1);
+            HistoryList.ContainerFromIndex(HistoryList.SelectedIndex)?.Focus();
+        }
+        UpdateHistoryButtons();
+        UpdateHistoryStatus();
+    }
+
+    /// <summary>Normalzustand: nach Zeit absteigend, neueste Einträge oben.</summary>
+    private void SortHistoryNormal()
+    {
+        _historySortColumn = 0;
+        _historyAscending = false;
+        SortHistory();
+    }
+
+    private void SortHistory()
+    {
+        var selected = HistoryList.SelectedItems?.OfType<HistoryEntry>().ToList() ?? [];
+        IEnumerable<HistoryEntry> sorted = _historySortColumn switch
+        {
+            1 => _history.OrderBy(h => h.Station, StringComparer.CurrentCultureIgnoreCase).ThenBy(h => h.Time),
+            2 => _history.OrderBy(h => h.Song, StringComparer.CurrentCultureIgnoreCase).ThenBy(h => h.Time),
+            _ => _history.OrderBy(h => h.Time),
+        };
+        var list = (_historyAscending ? sorted : sorted.Reverse()).ToList();
+        if (!list.SequenceEqual(_history))
+        {
+            _history.Clear();
+            foreach (var entry in list) { _history.Add(entry); }
+            foreach (var entry in selected) { HistoryList.SelectedItems?.Add(entry); }
+        }
+        UpdateHistoryHeaders();
+    }
+
+    /// <summary>Sortierpfeil wie in der Windows-Fassung: „↓“ aufsteigend, „↑“ absteigend.</summary>
+    private void UpdateHistoryHeaders()
+    {
+        string Arrow(int column) => column != _historySortColumn ? string.Empty : _historyAscending ? " ↓" : " ↑";
+        HistoryTimeHeader.Content = "Time" + Arrow(0);
+        HistoryStationHeader.Content = "Station" + Arrow(1);
+        HistorySongHeader.Content = "Song" + Arrow(2);
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        ClearHistoryButton.IsEnabled = ExportHistoryButton.IsEnabled = _history.Count > 0;
+        LoadHistoryButton.IsEnabled = DeleteHistoryFilesButton.IsEnabled = HistoryFiles.List().Length > 0;
+    }
+
+    private void UpdateHistoryStatus()
+    {
+        var count = _history.Count;
+        var total = (_totalPlayed + _playTime.Elapsed).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        StatusText.Text = count > 0 ? $"{count} {(count == 1 ? "entry" : "entries")} ({total})" : string.Empty;
+    }
+
+    /// <summary>Beim Beenden: Protokoll speichern und nur die eingestellte Anzahl Dateien behalten.</summary>
+    private void AutosaveHistory()
+    {
+        if (!_settings.LogHistory || _settings.SaveHistory <= 0 || _history.Count == 0) { return; }
+        SortHistoryNormal();
+        try { HistoryFiles.Autosave(_history, _settings.SaveHistory); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("History nicht gespeichert: " + ex.Message); }
+    }
+
+    private static readonly FilePickerFileType CsvFileType = new("CSV files") { Patterns = ["*.csv"], MimeTypes = ["text/csv"] };
 
     [GeneratedRegex(@"(\d+)Hz")]
     private static partial Regex HzRegex();

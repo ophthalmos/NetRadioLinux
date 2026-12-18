@@ -3,7 +3,9 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace NetRadioLinux;
 
@@ -20,6 +22,9 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("UNHANDLED: " + e.ExceptionObject);
         StartStation = ParseStartStation(args);
         Log.Start();
+        // Beim Abmelden oder Herunterfahren beendet Linux Programme mit SIGTERM. Statt sofort zu enden, das Hauptfenster
+        // schließen, damit Senderliste, Einstellungen und Titelprotokoll wie beim normalen Beenden gespeichert werden.
+        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, CloseMainWindow);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
@@ -33,6 +38,13 @@ internal static class Program
         if (!libraryName.Equals("bass.dll", StringComparison.OrdinalIgnoreCase)) { return IntPtr.Zero; } // Standardsuche
         var file = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "bass.dll" : "libbass.so");
         return NativeLibrary.TryLoad(file, out var handle) ? handle : IntPtr.Zero;
+    }
+
+    private static void CloseMainWindow(PosixSignalContext context)
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow: { } window }) { return; }
+        context.Cancel = true;
+        Dispatcher.UIThread.Post(window.Close);
     }
 
     private static int? ParseStartStation(string[] args)

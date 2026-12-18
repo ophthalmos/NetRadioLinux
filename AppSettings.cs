@@ -12,6 +12,12 @@ internal sealed class AppSettings
     /// <summary>Lautstärke 0…100.</summary>
     public int Volume { get; set; } = 80;
 
+    /// <summary>Titelwechsel im History-Tab protokollieren.</summary>
+    public bool LogHistory { get; set; } = true;
+
+    /// <summary>Anzahl der beim Beenden gespeicherten Protokolldateien, die aufbewahrt werden (0 = nicht speichern).</summary>
+    public int SaveHistory { get; set; }
+
     private static string FilePath => Path.Combine(Log.ConfigDirectory, "NetRadio.settings.json");
 
     public static AppSettings Load()
