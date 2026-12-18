@@ -171,6 +171,18 @@
       <Setter Property="Foreground" Value="White" />
     </Style>
 
+    <!-- Settings: Gruppen wie die GroupBoxen der Windows-Fassung -->
+    <Style Selector="Border.group">
+      <Setter Property="BorderBrush" Value="#D0D0D0" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="8,5,8,7" />
+    </Style>
+    <Style Selector="TextBlock.grouphead">
+      <Setter Property="Foreground" Value="#0050A0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
     <!-- Statuszeile -->
     <Style Selector="Border.status">
       <Setter Property="Background" Value="#F0F0F0" />
@@ -388,6 +400,47 @@
             </DockPanel>
           </Border>
         </DockPanel>
+      </TabItem>
+
+      <!-- ==== Settings ==== -->
+      <TabItem Header="Settings" ToolTip.Tip="Settings (F8)">
+        <StackPanel Margin="2,6,2,2" Spacing="6">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+            <Border Classes="group">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="grouphead" Text="Autoplay" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <TextBlock Text="Station:" VerticalAlignment="Center" />
+                  <ComboBox x:Name="AutoplayCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                            ToolTip.Tip="Station that starts playing when NetRadio starts"
+                            SelectionChanged="AutoplayCombo_SelectionChanged" />
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Classes="group">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="grouphead" Text="Autostart" />
+                <CheckBox x:Name="AutostartCheck" Content="At user login" MinHeight="0"
+                          ToolTip.Tip="Start NetRadio when you log in (~/.config/autostart)"
+                          IsCheckedChanged="AutostartCheck_IsCheckedChanged" />
+              </StackPanel>
+            </Border>
+          </Grid>
+          <Border Classes="group">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="grouphead" Text="Miscellaneous" />
+              <CheckBox x:Name="AlwaysOnTopCheck" Content="Stay always on top of all other windows" MinHeight="0"
+                        IsCheckedChanged="AlwaysOnTopCheck_IsCheckedChanged" />
+            </StackPanel>
+          </Border>
+          <Border Classes="group">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="grouphead" Text="Output device" />
+              <ComboBox x:Name="OutputCombo" HorizontalAlignment="Stretch" DropDownOpened="OutputCombo_DropDownOpened"
+                        SelectionChanged="OutputCombo_SelectionChanged" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
       </TabItem>
 
     </TabControl>

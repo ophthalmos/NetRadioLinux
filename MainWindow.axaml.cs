@@ -21,7 +21,7 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
-    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2;
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
@@ -71,15 +71,18 @@ public partial class MainWindow : Window
 
         _player.TagsChanged += Player_TagsChanged;
         _player.ConnectionLost += Player_ConnectionLost;
-        _initError = _player.Init();
+        _initError = _player.Init(_settings.OutputDevice);
         if (_initError is not null)
         {
             InfoText.Text = _initError;
             StatusText.Text = _initError;
         }
         UpdatePlayButton();
+        LoadSettingsTab();
 
-        if (Program.StartStation is int number && number >= 1 && number <= _rows.Count && _rows[number - 1].IsValid)
+        // Sender beim Start: --play auf der Kommandozeile hat Vorrang vor „Autoplay“ (wie in der Windows-Fassung)
+        var number = Program.StartStation ?? _settings.AutostartStation;
+        if (number >= 1 && number <= Math.Min(_rows.Count, StationStore.MaxStations) && _rows[number - 1].IsValid)
         {
             _ = PlayStationAsync(_rows[number - 1]);
         }
@@ -129,6 +132,12 @@ public partial class MainWindow : Window
                 UpdateHistoryStatus();
                 Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
                 break;
+            case SettingsTab:
+                SizeToContent = SizeToContent.Manual;
+                FillAutoplayCombo(); // Sendernamen können sich in der Senderliste geändert haben
+                FillOutputCombo();
+                UpdateSettingsStatus();
+                break;
         }
     }
 
@@ -158,7 +167,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Funktionstasten der Reiter wie in der Windows-Fassung: F4 Player, F2 Stations (dort: Zeile bearbeiten),
-    /// F5 History (dort: wieder nach Zeit sortieren).</summary>
+    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings.</summary>
     private bool HandleTabKey(Key key)
     {
         switch (key)
@@ -169,6 +178,7 @@ public partial class MainWindow : Window
                 if (MainTabs.SelectedIndex != HistoryTab) { MainTabs.SelectedIndex = HistoryTab; }
                 else { SortHistoryNormal(); }
                 return true;
+            case Key.F8 when MainTabs.SelectedIndex != SettingsTab: MainTabs.SelectedIndex = SettingsTab; return true;
             default: return false;
         }
     }
@@ -674,6 +684,122 @@ public partial class MainWindow : Window
         ShowInStationList(target, edit: false);
         UpdateStationsStatus();
         Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
+    }
+
+    // ==== Settings-Tab ====
+
+    /// <summary>Eintrag einer Auswahlliste: gespeicherter Wert und angezeigter Text.</summary>
+    private sealed record Choice(string Value, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
+    private bool _loadingSettings; // Steuerelemente werden gefüllt: Änderungen nicht als Eingabe werten
+
+    private void LoadSettingsTab()
+    {
+        _loadingSettings = true;
+        AutostartCheck.IsChecked = Autostart.IsEnabled();
+        AlwaysOnTopCheck.IsChecked = _settings.AlwaysOnTop;
+        Topmost = _settings.AlwaysOnTop;
+        _loadingSettings = false;
+        FillAutoplayCombo();
+        FillOutputCombo();
+    }
+
+    /// <summary>„– none –“ und die belegten Senderknöpfe mit Nummer und Kurzname.</summary>
+    private void FillAutoplayCombo()
+    {
+        _loadingSettings = true;
+        var choices = new List<Choice> { new("0", "– none –") };
+        choices.AddRange(_rows.Take(StationStore.MaxStations).Where(r => r.IsValid).Select(r => new Choice(r.Number.ToString(), $"{r.Number}  {r.ShortName}")));
+        AutoplayCombo.ItemsSource = choices;
+        AutoplayCombo.SelectedItem = choices.FirstOrDefault(c => c.Value == _settings.AutostartStation.ToString()) ?? choices[0];
+        _loadingSettings = false;
+    }
+
+    private void FillOutputCombo()
+    {
+        _loadingSettings = true;
+        List<Player.OutputDevice> devices;
+        try { devices = Player.GetDevices(); }
+        catch (DllNotFoundException) { devices = []; } // libbass.so fehlt: Meldung steht schon in der Anzeige
+        // Mehrere ALSA-Einträge einer Soundkarte tragen oft denselben Namen: dann die Kennung dazuschreiben
+        var choices = devices.Select((d, i) => new Choice(d.Id,
+            i == 0 ? d.Name + " (recommended)" : devices.Count(o => o.Name == d.Name) > 1 ? $"{d.Name} ({d.Id})" : d.Name)).ToList();
+        OutputCombo.ItemsSource = choices;
+        OutputCombo.SelectedItem = choices.FirstOrDefault(c => c.Value.Equals(_settings.OutputDevice, StringComparison.OrdinalIgnoreCase))
+            ?? choices.FirstOrDefault();
+        OutputCombo.IsEnabled = choices.Count > 0;
+        _loadingSettings = false;
+    }
+
+    private void AutoplayCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || AutoplayCombo.SelectedItem is not Choice choice) { return; }
+        _settings.AutostartStation = int.Parse(choice.Value, CultureInfo.InvariantCulture);
+    }
+
+    private void AutostartCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) { return; }
+        var enable = AutostartCheck.IsChecked == true;
+        if (Autostart.Set(enable) is { } error)
+        {
+            StatusText.Text = "Autostart: " + error;
+            _loadingSettings = true;
+            AutostartCheck.IsChecked = Autostart.IsEnabled();
+            _loadingSettings = false;
+            return;
+        }
+        StatusText.Text = enable ? "Autostart entry created in ~/.config/autostart" : "Autostart entry removed";
+    }
+
+    private void AlwaysOnTopCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) { return; }
+        Topmost = _settings.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+    }
+
+    /// <summary>Geräte können inzwischen angesteckt oder entfernt worden sein (wie in der Windows-Fassung).</summary>
+    private void OutputCombo_DropDownOpened(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (Player.GetDevices().Count != OutputCombo.ItemCount) { FillOutputCombo(); }
+        }
+        catch (DllNotFoundException) { /* libbass.so fehlt */ }
+    }
+
+    /// <summary>Anderes Ausgabegerät: BASS neu starten und einen laufenden Sender dort weiterspielen.</summary>
+    private void OutputCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || OutputCombo.SelectedItem is not Choice choice
+            || choice.Value.Equals(_settings.OutputDevice, StringComparison.OrdinalIgnoreCase)) { return; }
+        _settings.OutputDevice = choice.Value;
+        Log.Write("Ausgabegerät gewählt: " + choice.Value);
+        if (_initError is not null) { return; }
+        var resume = _player.HasStream ? _current : null;
+        StopStream();
+        if (_player.ChangeDevice(choice.Value) is { } error)
+        {
+            _initError = error;
+            InfoText.Text = error;
+        }
+        else if (resume is not null) { _ = PlayStationAsync(resume); }
+        UpdateSettingsStatus();
+    }
+
+    private void UpdateSettingsStatus()
+    {
+        if (MainTabs.SelectedIndex != SettingsTab) { return; }
+        if (_initError is not null)
+        {
+            StatusText.Text = _initError;
+            return;
+        }
+        var device = _player.CurrentDeviceName;
+        StatusText.Text = "Current output: " + device + (device == "Default" ? " (adjusted by system settings)" : string.Empty);
     }
 
     // ==== History-Tab ====

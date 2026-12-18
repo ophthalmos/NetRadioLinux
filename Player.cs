@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,8 +66,74 @@ internal sealed class Player : IDisposable
         }
     }
 
-    /// <summary>Initialisiert BASS mit dem Standardgerät und lädt die vorhandenen Plugins. Liefert null oder einen Fehlertext.</summary>
-    public string? Init()
+    /// <summary>Kennung des Standardgeräts (ALSA „default“, folgt der Systemeinstellung).</summary>
+    public const string DefaultDevice = "default";
+
+    /// <summary>Ein Ausgabegerät: BASS-Nummer, ALSA-Kennung (eindeutig, wird gespeichert) und Anzeigename.</summary>
+    public sealed record OutputDevice(int Number, string Id, string Name);
+
+    /// <summary>ALSA-Einträge ohne eigene Ausgabe (Umrechner, Effekte, Aufnahme): BASS listet alle PCM-Definitionen auf.</summary>
+    private static readonly string[] HiddenDevices = ["lavrate", "samplerate", "speexrate", "speex", "upmix", "vdownmix", "a52", "null", "oss"];
+    private static readonly string[] HiddenPrefixes = ["dsnoop:", "surround", "usbstream:"];
+
+    /// <summary>Die wählbaren Ausgabegeräte; das erste ist das Standardgerät.</summary>
+    public static List<OutputDevice> GetDevices()
+    {
+        var devices = new List<OutputDevice>();
+        BASS_DEVICEINFO? info;
+        for (var n = 1; (info = Bass.BASS_GetDeviceInfo(n)) is not null; n++) // 0 = „No sound“
+        {
+            var id = n == 1 ? DefaultDevice : info.driver ?? string.Empty;
+            if (!info.IsEnabled || id.Length == 0 || HiddenDevices.Contains(id) || HiddenPrefixes.Any(p => id.StartsWith(p, StringComparison.Ordinal))) { continue; }
+            devices.Add(new OutputDevice(n, id, n == 1 ? "Default" : string.IsNullOrWhiteSpace(info.name) ? id : info.name.Trim()));
+        }
+        return devices;
+    }
+
+    private static bool IsDefault(string? id) => string.IsNullOrEmpty(id) || id.Equals(DefaultDevice, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>BASS-Gerätenummer zu einer gespeicherten Kennung; -1 (Standardgerät), wenn es das Gerät nicht mehr gibt.</summary>
+    private static int DeviceNumber(string? id) => IsDefault(id) ? -1 : GetDevices().FirstOrDefault(d => d.Id == id)?.Number ?? -1;
+
+    /// <summary>Wechselt das Ausgabegerät. Ein laufender Sender wird dabei beendet; der Aufrufer startet ihn neu.
+    /// Liefert null oder einen Fehlertext.</summary>
+    public string? ChangeDevice(string id)
+    {
+        if (!_initialized) { return "BASS is not initialized."; }
+        Stop();
+        Bass.BASS_Free();
+        _initialized = false;
+        return InitDevice(id); // die Plugins bleiben über BASS_Free hinweg geladen
+    }
+
+    private string? InitDevice(string? id)
+    {
+        var device = DeviceNumber(id);
+        if (!Bass.BASS_Init(device, 44100, BASSInit.BASS_DEVICE_DEFAULT, IntPtr.Zero))
+        {
+            var error = Bass.BASS_ErrorGetCode();
+            Log.Write($"BASS_Init({device}, {id}): {error}");
+            if (device == -1) { return "No audio output: " + Describe(error); }
+            return InitDevice(null); // gewähltes Gerät nicht verfügbar: Standardgerät
+        }
+        _initialized = true;
+        var info = Bass.BASS_GetDeviceInfo(Bass.BASS_GetDevice());
+        Log.Write($"BASS_Init: Gerät {Bass.BASS_GetDevice()} ({info?.name}, {info?.driver})");
+        return null;
+    }
+
+    /// <summary>Anzeigename des gerade benutzten Ausgabegeräts.</summary>
+    public string CurrentDeviceName
+    {
+        get
+        {
+            var device = _initialized ? Bass.BASS_GetDevice() : -1;
+            return device <= 1 ? "Default" : Bass.BASS_GetDeviceInfo(device)?.name ?? "Default";
+        }
+    }
+
+    /// <summary>Initialisiert BASS und lädt die vorhandenen Plugins. Liefert null oder einen Fehlertext.</summary>
+    public string? Init(string? deviceName = null)
     {
         try
         {
@@ -87,15 +155,14 @@ internal sealed class Player : IDisposable
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_TIMEOUT, 5000);
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_PLAYLIST, 1);
 
-        if (!Bass.BASS_Init(-1, 44100, BASSInit.BASS_DEVICE_DEFAULT, IntPtr.Zero))
-        {
-            var error = Bass.BASS_ErrorGetCode();
-            Log.Write("BASS_Init: " + error);
-            return "No audio output: " + Describe(error);
-        }
-        _initialized = true;
-        Log.Write($"BASS_Init: Gerät {Bass.BASS_GetDevice()} ({Bass.BASS_GetDeviceInfo(Bass.BASS_GetDevice())?.name})");
+        if (InitDevice(deviceName) is { } initError) { return initError; }
+        LoadPlugins();
+        return null;
+    }
 
+    /// <summary>Lädt die Plugins einmal beim Start; sie bleiben auch über BASS_Free und einen Gerätewechsel hinweg geladen.</summary>
+    private static void LoadPlugins()
+    {
         foreach (var file in PluginFiles)
         {
             var path = Path.Combine(AppContext.BaseDirectory, file);
@@ -103,7 +170,6 @@ internal sealed class Player : IDisposable
             var handle = Bass.BASS_PluginLoad(path);
             Log.Write(handle != 0 ? "Plugin geladen: " + file : $"Plugin {file} nicht geladen: {Bass.BASS_ErrorGetCode()}");
         }
-        return null;
     }
 
     /// <summary>Öffnet und startet einen Sender. Liefert null bei Erfolg (oder wenn inzwischen ein anderer Sender gewählt
@@ -178,7 +244,7 @@ internal sealed class Player : IDisposable
         Stop();
         if (_initialized)
         {
-            Bass.BASS_Free(); // gibt auch die Plugins frei
+            Bass.BASS_Free();
             _initialized = false;
         }
         if (_agent != IntPtr.Zero)

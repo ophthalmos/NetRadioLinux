@@ -18,6 +18,15 @@ internal sealed class AppSettings
     /// <summary>Anzahl der beim Beenden gespeicherten Protokolldateien, die aufbewahrt werden (0 = nicht speichern).</summary>
     public int SaveHistory { get; set; }
 
+    /// <summary>Sender, der beim Start spielt (1…25; 0 = keiner). <c>--play Nummer</c> auf der Kommandozeile hat Vorrang.</summary>
+    public int AutostartStation { get; set; }
+
+    /// <summary>Fenster immer im Vordergrund.</summary>
+    public bool AlwaysOnTop { get; set; }
+
+    /// <summary>ALSA-Kennung des Ausgabegeräts (etwa „pulse“ oder „sysdefault:CARD=PCH“); „default“ folgt der Systemeinstellung.</summary>
+    public string OutputDevice { get; set; } = Player.DefaultDevice;
+
     private static string FilePath => Path.Combine(Log.ConfigDirectory, "NetRadio.settings.json");
 
     public static AppSettings Load()
