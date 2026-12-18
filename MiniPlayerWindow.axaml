@@ -115,7 +115,8 @@
           </Grid>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="3" Height="8">
             <local:MiniLevelMeter x:Name="Level" ToolTip.Tip="Level" />
-            <ProgressBar x:Name="VolumeBar" Grid.Column="1" Minimum="0" Maximum="100" Value="80" ToolTip.Tip="Volume (+/–)"
+            <!-- MinWidth 0: Fluent gibt waagerechten Balken 200 px Mindestbreite, dann ragte die Lautstärke über den Rand -->
+            <ProgressBar x:Name="VolumeBar" Grid.Column="1" MinWidth="0" Minimum="0" Maximum="100" Value="80" ToolTip.Tip="Volume (+/–)"
                          PointerPressed="VolumeBar_PointerPressed" PointerMoved="VolumeBar_PointerMoved"
                          PointerReleased="VolumeBar_PointerReleased" />
           </Grid>

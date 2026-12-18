@@ -157,15 +157,14 @@ internal static class StationStore
             }
             else
             {
-                stations = Defaults();
-                Save(stations.Select(s => new StationItem(s.Number, s.Name ?? string.Empty, s.Url ?? string.Empty)));
-                Log.Write("Senderliste angelegt: " + FilePath);
+                stations = []; // keine Startliste: Die Statuszeile weist auf die Sendersuche hin (Strg+F)
+                Log.Write("Noch keine Senderliste: " + FilePath);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             Log.Write("Senderliste nicht lesbar: " + ex.Message);
-            stations = Defaults();
+            stations = [];
         }
         var items = stations.OrderBy(s => s.Number).Select((s, i) => new StationItem(i + 1, s.Name?.Trim() ?? string.Empty, s.Url?.Trim() ?? string.Empty)).ToList();
         while (items.Count < MaxStations) { items.Add(new StationItem(items.Count + 1, string.Empty, string.Empty)); }
@@ -188,11 +187,4 @@ internal static class StationStore
         }
     }
 
-    /// <summary>Startliste: ein MP3- und zwei AAC-Sender (Radio Swiss Jazz sendet AAC+).</summary>
-    private static List<Station> Defaults() =>
-    [
-        new(1, "NDR 2 (Schleswig-Holstein)", "https://icecast.ndr.de/ndr/ndr2/schleswigholstein/mp3/128/stream.mp3"),
-        new(2, "{DLF live|Deutschlandfunk live}", "https://st01.sslstream.dlf.de/dlf/01/low/aac/stream.aac?aggregator=web"),
-        new(3, "[Radio ]SwissJazz", "https://stream.srg-ssr.ch/m/rsj/aacp_96"),
-    ];
 }

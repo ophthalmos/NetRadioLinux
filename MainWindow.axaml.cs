@@ -22,7 +22,7 @@ namespace NetRadioLinux;
 public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
-    private const string ReadyText = "Ready";
+    private const string FindStationsText = "Press <Ctrl+F> to find new radio stations."; // Wortlaut der Windows-Fassung
     private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, HelpTab = 4, InfoTab = 5, SpectrumTab = 6, MiniPlayerTab = 7;
 
     private readonly Player _player = new();
@@ -97,8 +97,9 @@ public partial class MainWindow : Window
         if (_initError is not null)
         {
             InfoText.Text = _initError;
-            StatusText.Text = _initError;
+            SetStatus(_initError);
         }
+        else { SetStatus(FindStationsText); }
         UpdatePlayButton();
         LoadSettingsTab();
 
@@ -109,6 +110,12 @@ public partial class MainWindow : Window
             _ = PlayStationAsync(_rows[number - 1]);
         }
         if (Opacity == 0) { Dispatcher.UIThread.Post(ShowMiniPlayer, DispatcherPriority.Background); }
+        // Update-Prüfung je nach Einstellung (voreingestellt wöchentlich), etwas nach dem Start, damit sie Start und Autoplay
+        // nicht verzögert
+        if (_settings.UpdateInterval is { } interval && DateTime.UtcNow - _settings.LastUpdateCheck > interval)
+        {
+            DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(automatic: true), TimeSpan.FromSeconds(5));
+        }
     }
 
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
@@ -151,7 +158,7 @@ public partial class MainWindow : Window
                     RefreshStationButtons();
                 }
                 SizeToContent = SizeToContent.WidthAndHeight; // der Player-Tab bestimmt die Fenstergröße
-                StatusText.Text = _initError ?? ReadyText;
+                SetStatus(_initError ?? FindStationsText);
                 break;
             case StationsTab:
                 SizeToContent = SizeToContent.Manual; // die anderen Tabs übernehmen die Größe des Player-Tabs
@@ -167,6 +174,7 @@ public partial class MainWindow : Window
                 break;
             case HelpTab:
                 SizeToContent = SizeToContent.Manual;
+                SetStatus(_initError ?? FindStationsText); // wie in der Windows-Fassung
                 break;
             case InfoTab:
                 SizeToContent = SizeToContent.Manual;
@@ -174,7 +182,7 @@ public partial class MainWindow : Window
                 break;
             case SpectrumTab:
                 SizeToContent = SizeToContent.Manual;
-                StatusText.Text = _miniSong; // Titel in der Statuszeile, wie in der Windows-Fassung
+                SetStatus(_miniSong); // Titel in der Statuszeile, wie in der Windows-Fassung
                 _spectrumTimer.Start();
                 break;
             case MiniPlayerTab: // Reiter wie ein Knopf: zum MiniPlayer wechseln (wie in der Windows-Fassung)
@@ -595,7 +603,7 @@ public partial class MainWindow : Window
     {
         if (!_player.IsRecording) { return null; }
         var path = _player.StopRecording();
-        if (path is not null) { StatusText.Text = "Recording saved: " + Recording.DisplayPath(path); }
+        if (path is not null) { SetStatus("Recording saved: " + Recording.DisplayPath(path)); }
         UrlText.Classes.Set("recording", false);
         if (_current is not null) { UrlText.Text = _current.Url; }
         UpdatePlayButton();
@@ -623,7 +631,7 @@ public partial class MainWindow : Window
     {
         if (!File.Exists(path))
         {
-            StatusText.Text = "File not found: " + path;
+            SetStatus("File not found: " + path);
             return;
         }
         if (!await Recording.ShowInFileManagerAsync(path))
@@ -636,7 +644,7 @@ public partial class MainWindow : Window
 
     private void ShowVersions()
     {
-        AppVersionText.Text = CurrentVersionText;
+        if (_updateUrl is null && UpdateButton.IsEnabled) { AppVersionText.Text = CurrentVersionText; } // gefundenes Update und laufende Prüfung stehen lassen
         var bass = Player.BassVersion;
         BassVersionText.Text = bass is null ? string.Empty : $"(v{bass})";
     }
@@ -645,13 +653,22 @@ public partial class MainWindow : Window
 
     /// <summary>Wie in der Windows-Fassung: Der erste Klick prüft, ist eine neuere Version da, öffnet der nächste Klick den
     /// Download. Ein Paket installiert der Benutzer selbst (apt braucht sein Passwort), deshalb nur der Link im Browser.</summary>
+    private async void UpdateSettingsButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (await UpdateSettingsDialog.ShowAsync(this, _settings.UpdateIndex) is { } index) { _settings.UpdateIndex = index; }
+    }
+
     private async void UpdateButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (_updateUrl is not null)
-        {
-            OpenLink(_updateUrl);
-            return;
-        }
+        if (_updateUrl is not null) { OpenLink(_updateUrl); }
+        else { await CheckForUpdatesAsync(automatic: false); }
+    }
+
+    /// <summary>Update-Datei lesen und das Ergebnis im Info-Tab zeigen. Automatisch (beim Start, je nach Einstellung): ohne
+    /// Meldungen bei Fehlern, und nur eine neuere Version holt das Hauptfenster mit dem Info-Tab nach vorn (wie in Windows).</summary>
+    private async Task CheckForUpdatesAsync(bool automatic)
+    {
+        if (!UpdateButton.IsEnabled || _updateUrl is not null) { return; } // Prüfung läuft schon oder Update bereits gefunden
         UpdateButton.IsEnabled = false;
         AppVersionText.Text = "Checking for updates...";
         UpdateCheck.Info? info;
@@ -660,6 +677,7 @@ public partial class MainWindow : Window
         {
             Log.Write("Update-Prüfung: " + ex.Message);
             AppVersionText.Text = CurrentVersionText;
+            if (automatic) { return; } // beim nächsten Start erneut versuchen
             await ConfirmDialog.ShowMessageAsync(this, "Check for updates", ex is OperationCanceledException
                 ? "www.netradio.info does not respond." : "No update information available.\n" + ex.Message);
             return;
@@ -668,10 +686,12 @@ public partial class MainWindow : Window
         if (info is null)
         {
             AppVersionText.Text = CurrentVersionText;
+            if (automatic) { return; }
             await ConfirmDialog.ShowMessageAsync(this, "Check for updates", "No update information available.");
             return;
         }
-        Log.Write($"Update-Prüfung: {info.Version} verfügbar, installiert {UpdateCheck.CurrentVersion.ToString(3)}");
+        Log.Write($"Update-Prüfung{(automatic ? " (automatisch)" : "")}: {info.Version.ToString(3)} verfügbar, installiert {UpdateCheck.CurrentVersion.ToString(3)}");
+        _settings.LastUpdateCheck = DateTime.UtcNow;
         if (info.Version.CompareTo(UpdateCheck.CurrentVersion) > 0)
         {
             _updateUrl = info.DownloadUrl ?? "https://www.netradio.info/app/";
@@ -679,7 +699,9 @@ public partial class MainWindow : Window
             UpdateButton.Content = "Download";
             UpdateButton.Classes.Add("accent");
             ToolTip.SetTip(UpdateButton, _updateUrl);
+            if (automatic && _editing is null && !_dragging) { ShowMainWindow(InfoTab); } // nicht mitten in eine Bearbeitung springen
         }
+        else if (automatic) { AppVersionText.Text = CurrentVersionText; }
         else { AppVersionText.Text = "No update available (v" + UpdateCheck.CurrentVersion.ToString(3) + ")"; }
     }
 
@@ -829,7 +851,7 @@ public partial class MainWindow : Window
     {
         _miniSong = text;
         _mini?.SetSong(text);
-        if (MainTabs.SelectedIndex == SpectrumTab) { StatusText.Text = text; }
+        if (MainTabs.SelectedIndex == SpectrumTab) { SetStatus(text); }
     }
 
     private void ClearLevels()
@@ -1015,11 +1037,42 @@ public partial class MainWindow : Window
 
     private void EditBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Tab && _editing is { } row && sender is TextBox current)
+        {
+            // Tab und Umschalt+Tab wechseln zwischen Name und URL der Zeile, statt die Bearbeitung zu verlassen
+            var boxes = StationGrid.ContainerFromItem(row)?.GetVisualDescendants().OfType<TextBox>().Where(b => b.IsVisible).ToList();
+            if (boxes is { Count: 2 } && boxes[e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 0 : 1] is var next && next != current)
+            {
+                next.Focus();
+                next.SelectAll();
+            }
+            e.Handled = true;
+            return;
+        }
         if (e.Key is not (Key.Enter or Key.Escape)) { return; }
         var item = _editing;
         EndEdit(e.Key == Key.Enter);
         if (item is not null) { StationGrid.ContainerFromItem(item)?.Focus(); }
         e.Handled = true;
+    }
+
+    /// <summary>Wie frmSplash der Windows-Fassung: Beim Bearbeiten des Sendernamens erklärt ein Hinweis die Schreibweise
+    /// mit eckigen Klammern und senkrechtem Strich.</summary>
+    private void NameBox_GotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: var context } box || context != _editing) { return; }
+        EditHint.PlacementTarget = box;
+        EditHint.IsOpen = true;
+    }
+
+    private void UrlBox_GotFocus(object? sender, FocusChangedEventArgs e) => EditHint.IsOpen = false;
+
+    /// <summary>Klick auf den Hinweis beendet die Bearbeitung (wie SplashForm_Activated in Windows).</summary>
+    private void EditHint_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        EndEdit(true);
+        FocusSelectedRow();
     }
 
     private void EditBox_LostFocus(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
@@ -1081,6 +1134,7 @@ public partial class MainWindow : Window
     {
         if (_editing is not { } item) { return; }
         _editing = null;
+        EditHint.IsOpen = false;
         if (commit)
         {
             item.Name = item.Name.Trim();
@@ -1164,12 +1218,27 @@ public partial class MainWindow : Window
 
     private void UpdateStationsStatus()
     {
-        if (MainTabs.SelectedIndex == 1) { StatusText.Text = $"{_rows.Count(r => !r.IsEmpty)} entries"; }
+        if (MainTabs.SelectedIndex == 1) { SetStatus($"{_rows.Count(r => !r.IsEmpty)} entries"); }
     }
 
     // ==== Sendersuche (radio-browser.info) ====
 
     private void SearchButton_Click(object? sender, RoutedEventArgs e) => _ = SearchStationAsync();
+
+    /// <summary>Text der Statuszeile; der Hinweis auf die Sendersuche erscheint als Link (wie IsLink in der Windows-Fassung).</summary>
+    private void SetStatus(string? text)
+    {
+        StatusText.Text = text;
+        StatusText.Classes.Set("link", text == FindStationsText);
+        ToolTip.SetTip(StatusText, text == FindStationsText ? "Search radio-browser.info (Ctrl+F)" : null);
+    }
+
+    private void StatusText_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (StatusText.Text != FindStationsText || !e.GetCurrentPoint(StatusText).Properties.IsLeftButtonPressed) { return; }
+        e.Handled = true;
+        _ = SearchStationAsync();
+    }
 
     /// <summary>Sucht einen Sender und trägt ihn in <paramref name="target"/> ein. Ohne Ziel: die gewählte Zeile der
     /// Senderliste, vom Player-Tab aus die erste leere Zeile (wie in der Windows-Fassung).</summary>
@@ -1263,13 +1332,13 @@ public partial class MainWindow : Window
         var enable = AutostartCheck.IsChecked == true;
         if (Autostart.Set(enable) is { } error)
         {
-            StatusText.Text = "Autostart: " + error;
+            SetStatus("Autostart: " + error);
             _loadingSettings = true;
             AutostartCheck.IsChecked = Autostart.IsEnabled();
             _loadingSettings = false;
             return;
         }
-        StatusText.Text = enable ? "Autostart entry created in ~/.config/autostart" : "Autostart entry removed";
+        SetStatus(enable ? "Autostart entry created in ~/.config/autostart" : "Autostart entry removed");
     }
 
     private void AlwaysOnTopCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)
@@ -1324,11 +1393,11 @@ public partial class MainWindow : Window
         if (MainTabs.SelectedIndex != SettingsTab) { return; }
         if (_initError is not null)
         {
-            StatusText.Text = _initError;
+            SetStatus(_initError);
             return;
         }
         var device = _player.CurrentDeviceName;
-        StatusText.Text = "Current output: " + device + (device == "Default" ? " (adjusted by system settings)" : string.Empty);
+        SetStatus("Current output: " + device + (device == "Default" ? " (adjusted by system settings)" : string.Empty));
     }
 
     // ==== History-Tab ====
@@ -1539,7 +1608,7 @@ public partial class MainWindow : Window
     {
         var count = _history.Count;
         var total = (_totalPlayed + _playTime.Elapsed).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
-        StatusText.Text = count > 0 ? $"{count} {(count == 1 ? "entry" : "entries")} ({total})" : string.Empty;
+        SetStatus(count > 0 ? $"{count} {(count == 1 ? "entry" : "entries")} ({total})" : string.Empty);
     }
 
     /// <summary>Beim Beenden: Protokoll speichern und nur die eingestellte Anzahl Dateien behalten.</summary>

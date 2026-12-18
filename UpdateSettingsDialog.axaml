@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetRadioLinux.UpdateSettingsDialog"
+        Title="NetRadio"
+        Icon="/Assets/NetRadio.ico"
+        SizeToContent="WidthAndHeight" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        MinWidth="300" MaxWidth="460">
+  <StackPanel Margin="16,14,16,12" Spacing="6">
+    <TextBlock Text="Automatic Updates" FontWeight="SemiBold" FontSize="14" />
+    <TextBlock Text="You will be notified that an update is available to download." TextWrapping="Wrap" />
+    <TextBlock Text="Detection frequency:" Margin="0,6,0,0" />
+    <StackPanel Margin="8,0,0,0">
+      <RadioButton x:Name="DailyRadio" GroupName="Frequency" Content="Every day" />
+      <RadioButton x:Name="WeeklyRadio" GroupName="Frequency" Content="Every week" />
+      <RadioButton x:Name="MonthlyRadio" GroupName="Frequency" Content="Every month" />
+      <RadioButton x:Name="NeverRadio" GroupName="Frequency" Content="Never" />
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6" Margin="0,10,0,0">
+      <Button Content="OK" MinWidth="76" HorizontalContentAlignment="Center" IsDefault="True" Click="OkButton_Click" />
+      <Button Content="Cancel" MinWidth="76" HorizontalContentAlignment="Center" IsCancel="True" Click="CancelButton_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

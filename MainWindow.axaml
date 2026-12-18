@@ -10,6 +10,13 @@
         Opened="Window_Opened"
         Closing="Window_Closing">
 
+  <Window.Resources>
+    <!-- Fluent zeichnet nicht gewählte Reiter grau, als wären sie gesperrt. Wie in der Windows-Fassung schwarz; den aktiven
+         Reiter zeigt der blaue Unterstrich. -->
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselected" Color="Black" />
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPointerOver" Color="#005A9E" />
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPressed" Color="#005A9E" />
+  </Window.Resources>
   <Window.Styles>
     <!-- Reiter: klein wie in der Windows-Fassung statt der großen Fluent-Überschriften -->
     <Style Selector="Button.link">
@@ -196,13 +203,21 @@
       <Setter Property="BorderThickness" Value="0,1,0,0" />
       <Setter Property="Padding" Value="6,3" />
     </Style>
+    <!-- Hinweis auf die Sendersuche in der Statuszeile: Link wie in der Windows-Fassung -->
+    <Style Selector="TextBlock#StatusText.link">
+      <Setter Property="Foreground" Value="#0066CC" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="TextBlock#StatusText.link:pointerover">
+      <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
   </Window.Styles>
 
   <DockPanel>
 
     <Border DockPanel.Dock="Bottom" Classes="status">
       <local:WidthNeutralDecorator> <!-- lange Texte (etwa ein Dateipfad) kürzen, statt das Fenster zu verbreitern -->
-        <TextBlock x:Name="StatusText" Text="Ready" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="StatusText" FontSize="12.5" TextTrimming="CharacterEllipsis" PointerPressed="StatusText_PointerPressed" />
       </local:WidthNeutralDecorator>
     </Border>
 
@@ -248,8 +263,8 @@
           <UniformGrid Columns="5" Margin="0,5,0,0">
             <Button x:Name="PlayPauseButton" Classes="ctrl" ToolTip.Tip="Play/Pause (Space)" Click="PlayPauseButton_Click">
               <Panel>
-                  <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
-                  <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
+                <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
+                <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
               </Panel>
             </Button>
             <RepeatButton Classes="ctrl" ToolTip.Tip="Decrease Volume (-)" Delay="400" Interval="40" Click="DecreaseButton_Click">
@@ -310,63 +325,70 @@
                 <TextBlock Grid.Column="2" Text="URL" />
               </Grid>
               <Panel>
-              <ListBox x:Name="StationGrid" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                       SelectionChanged="StationGrid_SelectionChanged" PointerCaptureLost="StationGrid_PointerCaptureLost">
-                <ListBox.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="Edit" InputGesture="F2" Click="EditMenuItem_Click" />
-                    <MenuItem Header="Add" InputGesture="Insert" Click="AddMenuItem_Click" />
-                    <MenuItem Header="Delete" InputGesture="Delete" Click="DeleteMenuItem_Click" />
-                    <MenuItem Header="Move to...">
-                      <MenuItem Header="1." Tag="1" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="2." Tag="2" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="3." Tag="3" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="4." Tag="4" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="5." Tag="5" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="6." Tag="6" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="7." Tag="7" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="8." Tag="8" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="9." Tag="9" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="10." Tag="10" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="11." Tag="11" Click="MoveToMenuItem_Click" />
-                      <MenuItem Header="12." Tag="12" Click="MoveToMenuItem_Click" />
+                <ListBox x:Name="StationGrid" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="StationGrid_SelectionChanged" PointerCaptureLost="StationGrid_PointerCaptureLost">
+                  <ListBox.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Edit" InputGesture="F2" Click="EditMenuItem_Click" />
+                      <MenuItem Header="Add" InputGesture="Insert" Click="AddMenuItem_Click" />
+                      <MenuItem Header="Delete" InputGesture="Delete" Click="DeleteMenuItem_Click" />
+                      <MenuItem Header="Move to...">
+                        <MenuItem Header="1." Tag="1" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="2." Tag="2" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="3." Tag="3" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="4." Tag="4" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="5." Tag="5" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="6." Tag="6" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="7." Tag="7" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="8." Tag="8" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="9." Tag="9" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="10." Tag="10" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="11." Tag="11" Click="MoveToMenuItem_Click" />
+                        <MenuItem Header="12." Tag="12" Click="MoveToMenuItem_Click" />
+                        <Separator />
+                        <MenuItem Header="Up" InputGesture="Alt+Up" Click="MoveUpButton_Click" />
+                        <MenuItem Header="Down" InputGesture="Alt+Down" Click="MoveDownButton_Click" />
+                        <Separator />
+                        <MenuItem Header="Page up" InputGesture="Alt+PageUp" Click="PageUpMenuItem_Click" />
+                        <MenuItem Header="Page down" InputGesture="Alt+PageDown" Click="PageDownMenuItem_Click" />
+                        <Separator />
+                        <MenuItem Header="Top" InputGesture="Alt+Home" Click="TopMenuItem_Click" />
+                        <MenuItem Header="End" InputGesture="Alt+End" Click="EndMenuItem_Click" />
+                      </MenuItem>
                       <Separator />
-                      <MenuItem Header="Up" InputGesture="Alt+Up" Click="MoveUpButton_Click" />
-                      <MenuItem Header="Down" InputGesture="Alt+Down" Click="MoveDownButton_Click" />
-                      <Separator />
-                      <MenuItem Header="Page up" InputGesture="Alt+PageUp" Click="PageUpMenuItem_Click" />
-                      <MenuItem Header="Page down" InputGesture="Alt+PageDown" Click="PageDownMenuItem_Click" />
-                      <Separator />
-                      <MenuItem Header="Top" InputGesture="Alt+Home" Click="TopMenuItem_Click" />
-                      <MenuItem Header="End" InputGesture="Alt+End" Click="EndMenuItem_Click" />
-                    </MenuItem>
-                    <Separator />
-                    <MenuItem Header="Search..." InputGesture="Ctrl+F" Click="SearchButton_Click" />
-                  </ContextMenu>
-                </ListBox.ContextMenu>
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="local:StationItem">
-                    <Grid ColumnDefinitions="36,*,*" Background="Transparent"
-                          PointerPressed="StationRow_PointerPressed">
-                      <TextBlock Classes="num" Classes.parked="{Binding IsParked}" Text="{Binding NumberText}" />
-                      <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding !IsEditing}" />
-                      <TextBox Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding IsEditing}"
-                               KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" />
-                      <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding !IsEditing}" />
-                      <TextBox Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding IsEditing}"
-                               KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" />
-                    </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-              <!-- Einfügelinie beim Verschieben per Maus, wie in der Windows-Fassung -->
-              <Canvas x:Name="DropCanvas" IsHitTestVisible="False">
-                <Grid x:Name="DropLine" ColumnDefinitions="6,*,6" Height="10" IsVisible="False">
-                  <Path Data="M0,0 L6,5 L0,10 Z" Fill="#0078D7" />
-                  <Rectangle Grid.Column="1" Height="2" Fill="#99B4D1" />
-                  <Path Grid.Column="2" Data="M6,0 L0,5 L6,10 Z" Fill="#0078D7" />
-                </Grid>
-              </Canvas>
+                      <MenuItem Header="Search..." InputGesture="Ctrl+F" Click="SearchButton_Click" />
+                    </ContextMenu>
+                  </ListBox.ContextMenu>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="local:StationItem">
+                      <Grid ColumnDefinitions="36,*,*" Background="Transparent"
+                            PointerPressed="StationRow_PointerPressed">
+                        <TextBlock Classes="num" Classes.parked="{Binding IsParked}" Text="{Binding NumberText}" />
+                        <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding !IsEditing}" />
+                        <TextBox Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding IsEditing}"
+                                 KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" GotFocus="NameBox_GotFocus" />
+                        <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding !IsEditing}" />
+                        <TextBox Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding IsEditing}"
+                                 KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" GotFocus="UrlBox_GotFocus" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <!-- Einfügelinie beim Verschieben per Maus, wie in der Windows-Fassung -->
+                <Canvas x:Name="DropCanvas" IsHitTestVisible="False">
+                  <Grid x:Name="DropLine" ColumnDefinitions="6,*,6" Height="10" IsVisible="False">
+                    <Path Data="M0,0 L6,5 L0,10 Z" Fill="#0078D7" />
+                    <Rectangle Grid.Column="1" Height="2" Fill="#99B4D1" />
+                    <Path Grid.Column="2" Data="M6,0 L0,5 L6,10 Z" Fill="#0078D7" />
+                  </Grid>
+                </Canvas>
+                <!-- Hinweis beim Bearbeiten des Sendernamens (frmSplash der Windows-Fassung), im Fenster statt als eigenes Fenster -->
+                <Popup x:Name="EditHint" Placement="Bottom" ShouldUseOverlayLayer="True" IsLightDismissEnabled="False">
+                  <Border Background="#FFFFE1" BorderBrush="#767676" BorderThickness="1" Padding="6,3"
+                          PointerPressed="EditHint_PointerPressed">
+                    <TextBlock FontSize="12" Text="Text enclosed in square brackets is hidden on Player buttons.&#10;You can also insert a pipe symbol, with the »button text« before&#10;and the »display text« after it. Example: Radio [1|One live]&#10;Result button text: Radio 1 | Result display text: Radio One live" />
+                  </Border>
+                </Popup>
               </Panel>
             </DockPanel>
           </Border>
@@ -562,11 +584,14 @@
             </StackPanel>
             <Button Classes="link" Content="BASS is free for non-commercial use." Click="BassLicenseLink_Click" />
             <Separator Margin="0,3" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto">
               <Button x:Name="UpdateButton" Content="Check for updates" Padding="10,2" MinWidth="140"
                       HorizontalContentAlignment="Center" Click="UpdateButton_Click" />
-              <TextBlock x:Name="AppVersionText" VerticalAlignment="Center" />
-            </StackPanel>
+              <TextBlock x:Name="AppVersionText" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" />
+              <Button Grid.Column="2" Padding="6,2" ToolTip.Tip="Update Notification" Click="UpdateSettingsButton_Click">
+                <Image Source="/Assets/18_settings.png" Width="16" Height="16" />
+              </Button>
+            </Grid>
           </StackPanel>
         </Border>
       </TabItem>
