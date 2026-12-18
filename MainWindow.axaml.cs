@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -1419,6 +1420,23 @@ public partial class MainWindow : Window
     {
         _settings.LogHistory = LogHistoryCheck.IsChecked == true;
         if (!_settings.LogHistory && AutosaveUpDown is not null) { AutosaveUpDown.Value = 0; } // ohne Protokoll auch kein Speichern
+    }
+
+    /// <summary>Pfeilknöpfe des Autosave-Felds schmal: Fluent gibt ihnen im Template 34 px Mindestbreite, die sich per Stil nicht
+    /// überschreiben lässt. Sonst wird „Export to CSV“ abgeschnitten, wenn das Fenster schmaler ist (kurze oder keine Sendernamen).</summary>
+    private void AutosaveUpDown_TemplateApplied(object? sender, TemplateAppliedEventArgs e)
+    {
+        if (e.NameScope.Find<ButtonSpinner>("PART_Spinner") is not { } spinner) { return; }
+        spinner.TemplateApplied += (_, args) =>
+        {
+            foreach (var name in new[] { "PART_IncreaseButton", "PART_DecreaseButton" })
+            {
+                if (args.NameScope.Find<RepeatButton>(name) is not { } button) { continue; }
+                button.MinWidth = 0;
+                button.Width = 20;
+                button.Padding = default;
+            }
+        };
     }
 
     private void AutosaveUpDown_ValueChanged(object? sender, NumericUpDownValueChangedEventArgs e)

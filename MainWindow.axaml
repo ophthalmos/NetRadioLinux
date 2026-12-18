@@ -405,7 +405,7 @@
             <Button x:Name="ExportHistoryButton" Grid.Column="3" Classes="list" Content="Export to CSV" Click="ExportHistoryButton_Click" />
             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="6,0,0,0" VerticalAlignment="Center">
               <TextBlock Text="Autosave" VerticalAlignment="Center" />
-              <NumericUpDown x:Name="AutosaveUpDown" Minimum="0" Maximum="9" Increment="1" FormatString="0" Width="108" HorizontalContentAlignment="Center"
+              <NumericUpDown x:Name="AutosaveUpDown" Minimum="0" Maximum="9" Increment="1" FormatString="0" Width="72" HorizontalContentAlignment="Center" TemplateApplied="AutosaveUpDown_TemplateApplied"
                              ToolTip.Tip="Number of history files kept when NetRadio is closed (0 = none)"
                              ValueChanged="AutosaveUpDown_ValueChanged" />
               <TextBlock Text="logs" VerticalAlignment="Center" />
