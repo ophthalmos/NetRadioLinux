@@ -14,6 +14,9 @@
     <Copyright>(c) 2026 by W. Happe, GPL v3</Copyright>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+    <!-- Ohne ICU: Die Bibliothek heißt je nach Distribution anders (libicu72, libicu74, libicu78 …), und das Programm ist
+         nur englisch. Datumsangaben werden ohnehin mit festen Formaten geschrieben. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=NetRadio
+GenericName=Internet Radio
+Comment=Listen to and record internet radio stations
+Exec=netradio
+Icon=netradio
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=radio;stream;internet radio;music;
+StartupWMClass=netradio

@@ -145,6 +145,13 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if ((e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control || e.Key == Key.F3 && e.KeyModifiers == KeyModifiers.None)
+            && MainTabs.SelectedIndex is PlayerTab or StationsTab)
+        {
+            _ = SearchStationAsync(); // Sendersuche wie in der Windows-Fassung
+            e.Handled = true;
+            return;
+        }
         if (FocusManager?.GetFocusedElement() is TextBox) { return; } // Eingaben in der Senderliste nicht abfangen
         if (MainTabs.SelectedIndex == PlayerTab) { HandlePlayerKey(e); }
         else if (MainTabs.SelectedIndex == StationsTab && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
@@ -178,6 +185,11 @@ public partial class MainWindow : Window
     private void EditStationButtonMenuItem_Click(object? sender, RoutedEventArgs e)
     {
         if ((sender as Control)?.DataContext is StationItem station) { ShowInStationList(station, edit: true); }
+    }
+
+    private void SearchNewStationMenuItem_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is StationItem station) { _ = SearchStationAsync(station); }
     }
 
     private void PlayPauseButton_Click(object? sender, RoutedEventArgs e) => PlayPause();
@@ -629,6 +641,39 @@ public partial class MainWindow : Window
     private void UpdateStationsStatus()
     {
         if (MainTabs.SelectedIndex == 1) { StatusText.Text = $"{_rows.Count(r => !r.IsEmpty)} entries"; }
+    }
+
+    // ==== Sendersuche (radio-browser.info) ====
+
+    private void SearchButton_Click(object? sender, RoutedEventArgs e) => _ = SearchStationAsync();
+
+    /// <summary>Sucht einen Sender und trägt ihn in <paramref name="target"/> ein. Ohne Ziel: die gewählte Zeile der
+    /// Senderliste, vom Player-Tab aus die erste leere Zeile (wie in der Windows-Fassung).</summary>
+    private async Task SearchStationAsync(StationItem? target = null)
+    {
+        EndEdit(true);
+        if (target is null && MainTabs.SelectedIndex != StationsTab) { target = _rows.FirstOrDefault(r => r.IsEmpty); }
+        target ??= StationGrid.SelectedItem as StationItem;
+        if (target is null)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Target not selected!", "Select a row in the station list first.");
+            return;
+        }
+        ShowInStationList(target, edit: false);
+        var currentName = target.Name.Length > 0 ? StationNames.Short(target.Name) : string.Empty;
+        if (await SearchDialog.AskAsync(this, target.Number, currentName) is not { } searchText) { return; }
+        if (await SearchResultsWindow.ShowAsync(this, searchText) is not { } found) { return; }
+        if (target.Url.Length > 0)
+        {
+            var name = currentName.Length > 0 ? currentName : $"row {target.Number}";
+            if (!await ConfirmDialog.AskAsync(this, $"Overwrite {name}?", "This entry already contains a URL. Do you want to replace it?")) { return; }
+        }
+        target.Name = found.Name;
+        target.Url = found.Url;
+        _stationsChanged = true;
+        ShowInStationList(target, edit: false);
+        UpdateStationsStatus();
+        Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
     }
 
     // ==== History-Tab ====

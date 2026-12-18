@@ -1,0 +1,42 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: NetRadio
+Source: https://www.netradio.info
+
+Files: *
+Copyright: 2026 Wilhelm Happe
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+Files: opt/netradio/libbass*.so
+Copyright: Un4seen Developments Ltd.
+License: BASS
+ The BASS audio library and its add-ons are not open source. They are
+ free for non-commercial use; see https://www.un4seen.com for the terms.
+
+Files: opt/netradio/Avalonia* opt/netradio/HarfBuzzSharp* opt/netradio/SkiaSharp*
+ opt/netradio/libHarfBuzzSharp.so opt/netradio/libSkiaSharp.so
+Copyright: The Avalonia Project, Microsoft Corporation and contributors
+License: MIT
+ Avalonia UI, SkiaSharp and HarfBuzzSharp are licensed under the MIT license.
+
+Files: opt/netradio/System.* opt/netradio/Microsoft.* opt/netradio/lib*.so
+ opt/netradio/NetRadioLinux opt/netradio/createdump
+Copyright: .NET Foundation and contributors
+License: MIT
+ The .NET runtime is licensed under the MIT license.
+
+Files: opt/netradio/Avalonia.Fonts.Inter.dll
+Copyright: The Inter Project Authors
+License: OFL-1.1
+ The Inter typeface is licensed under the SIL Open Font License 1.1.

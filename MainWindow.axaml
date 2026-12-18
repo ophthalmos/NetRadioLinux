@@ -259,7 +259,7 @@
                     <ContextMenu>
                       <MenuItem Header="Edit station button" Click="EditStationButtonMenuItem_Click" />
                       <Separator />
-                      <MenuItem Header="Search new station" IsEnabled="False" />
+                      <MenuItem Header="Search new station" Click="SearchNewStationMenuItem_Click" />
                     </ContextMenu>
                   </Button.ContextMenu>
                   <TextBlock Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
@@ -275,7 +275,7 @@
       <TabItem Header="Stations" ToolTip.Tip="Stations (F2)">
         <DockPanel Margin="2,4,2,2">
           <UniformGrid DockPanel.Dock="Bottom" Columns="3" Margin="0,4,0,0">
-            <Button Classes="list" Content="Search..." IsEnabled="False" ToolTip.Tip="Search radio-browser.info – not available yet" />
+            <Button Classes="list" Content="Search..." ToolTip.Tip="Search radio-browser.info (Ctrl+F)" Click="SearchButton_Click" />
             <Button x:Name="MoveUpButton" Classes="list" Content="▲ Move Up" Click="MoveUpButton_Click" />
             <Button x:Name="MoveDownButton" Classes="list" Content="▼ Move Down" Click="MoveDownButton_Click" />
           </UniformGrid>
@@ -316,7 +316,7 @@
                       <MenuItem Header="End" InputGesture="Alt+End" Click="EndMenuItem_Click" />
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="Search" IsEnabled="False" />
+                    <MenuItem Header="Search..." InputGesture="Ctrl+F" Click="SearchButton_Click" />
                   </ContextMenu>
                 </ListBox.ContextMenu>
                 <ListBox.ItemTemplate>

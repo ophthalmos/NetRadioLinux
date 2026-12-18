@@ -53,5 +53,18 @@ public sealed class LevelMeter : Control
 /// Fensterbreite, und lange Titel werden in der Anzeige gekürzt, statt das Fenster zu verbreitern.</summary>
 public sealed class WidthNeutralDecorator : Decorator
 {
+    public WidthNeutralDecorator()
+    {
+        ClipToBounds = true; // nichts über den Pegel hinaus zeichnen
+    }
+
     protected override Size MeasureOverride(Size availableSize) => new(0, base.MeasureOverride(availableSize).Height);
+
+    /// <summary>Das Fenster passt sich dem Inhalt an und misst deshalb ohne Breitenbegrenzung: Die Zeilen kennen ihre
+    /// Breite erst hier. Neu messen, damit lange Texte (etwa eine Adresse ohne Leerzeichen) mit „…“ gekürzt werden.</summary>
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        Child?.Measure(new Size(finalSize.Width, double.PositiveInfinity));
+        return base.ArrangeOverride(finalSize);
+    }
 }

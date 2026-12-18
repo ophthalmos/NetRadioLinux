@@ -1,0 +1,75 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:NetRadioLinux"
+        x:Class="NetRadioLinux.SearchResultsWindow"
+        Title="Search results"
+        Icon="/Assets/NetRadio.ico"
+        Width="684" Height="461" MinWidth="435" MinHeight="210"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="13"
+        Opened="Window_Opened" Closing="Window_Closing">
+  <Window.Styles>
+    <Style Selector="ListBox#ResultList ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Padding" Value="5,3" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.colhead">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector="Button.bar">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="MinWidth" Value="100" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="#F0F0F0" BorderBrush="#D7D7D7" BorderThickness="0,1,0,0" Padding="6,3">
+      <TextBlock x:Name="StatusText" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+    </Border>
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="6" Margin="6,6,6,6">
+      <Button x:Name="EditButton" Classes="bar" Content="Edit Name" ToolTip.Tip="F2" Click="EditButton_Click" />
+      <Button x:Name="PropertiesButton" Grid.Column="1" Classes="bar" Content="Properties" ToolTip.Tip="F4 or Alt+Enter"
+              Click="PropertiesButton_Click" />
+      <Button x:Name="AcceptButton" Grid.Column="3" Classes="bar" Content="Accept" ToolTip.Tip="Enter" Click="AcceptButton_Click" />
+      <Button Grid.Column="4" Classes="bar" Content="Cancel" ToolTip.Tip="Esc" Click="CancelButton_Click" />
+    </Grid>
+    <Border BorderBrush="#ADADAD" BorderThickness="1" Margin="6,6,6,0">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="220,*" Background="#A0A0A0">
+          <TextBlock Classes="colhead" Text="Name" />
+          <TextBlock Classes="colhead" Grid.Column="1" Text="URL" />
+        </Grid>
+        <ListBox x:Name="ResultList" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 SelectionChanged="ResultList_SelectionChanged" DoubleTapped="ResultList_DoubleTapped">
+          <ListBox.ContextMenu>
+            <ContextMenu x:Name="ResultMenu">
+              <MenuItem x:Name="EditMenuItem" Header="Edit" InputGesture="F2" Click="EditButton_Click" />
+              <MenuItem x:Name="PropertiesMenuItem" Header="Properties" InputGesture="F4" Click="PropertiesButton_Click" />
+              <Separator />
+              <MenuItem x:Name="AcceptMenuItem" Header="Accept" InputGesture="Enter" Click="AcceptButton_Click" />
+              <MenuItem Header="Cancel" InputGesture="Escape" Click="CancelButton_Click" />
+            </ContextMenu>
+          </ListBox.ContextMenu>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:SearchResultItem">
+              <Grid ColumnDefinitions="220,*" Background="Transparent">
+                <TextBlock Classes="cell" Text="{Binding Name}" IsVisible="{Binding !IsEditing}" ToolTip.Tip="{Binding Name}" />
+                <TextBox Text="{Binding Name}" IsVisible="{Binding IsEditing}" MinHeight="0" Padding="4,2" Margin="1"
+                         KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" />
+                <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Url}" Foreground="#404040" ToolTip.Tip="{Binding Url}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</Window>

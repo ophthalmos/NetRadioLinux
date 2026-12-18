@@ -1,0 +1,4 @@
+# Shell-Skripte und Desktop-Dateien laufen unter Linux: immer mit LF auschecken
+*.sh text eol=lf
+packaging/netradio.desktop text eol=lf
+packaging/copyright text eol=lf

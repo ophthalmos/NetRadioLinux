@@ -31,6 +31,7 @@ internal static class Program
     /// <summary>Wird auch vom Avalonia-Designer genutzt.</summary>
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont()
         .With(new FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }) // überall gleich breit, unabhängig von der Distribution
+        .With(new X11PlatformOptions { WmClass = "netradio" }) // ordnet das Fenster dem Desktop-Eintrag netradio.desktop zu (Symbol im Dock)
         .LogToTrace();
 
     private static IntPtr ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)

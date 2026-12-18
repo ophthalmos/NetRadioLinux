@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetRadioLinux.SearchDialog"
+        Title="NetRadio"
+        Icon="/Assets/NetRadio.ico"
+        SizeToContent="WidthAndHeight" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="13"
+        Opened="Window_Opened">
+  <StackPanel Margin="14,12,14,12" Spacing="8" Width="300">
+    <Border BorderBrush="#ADADAD" BorderThickness="1" Padding="8,5">
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
+        <TextBlock Text="Selected Row:" Foreground="#606060" />
+        <TextBlock x:Name="RowText" Grid.Column="1" FontWeight="SemiBold" />
+        <TextBlock Grid.Row="1" Text="Current Name:" Foreground="#606060" />
+        <TextBlock x:Name="NameText" Grid.Row="1" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+      </Grid>
+    </Border>
+    <TextBlock Text="Search radio station by name:" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TextBox x:Name="SearchBox" KeyDown="SearchBox_KeyDown" />
+      <Button x:Name="SearchButton" Grid.Column="1" Content="Search" MinWidth="76" HorizontalContentAlignment="Center"
+              IsDefault="True" Click="SearchButton_Click" />
+    </Grid>
+    <StackPanel Orientation="Horizontal" Spacing="4">
+      <TextBlock Text="The search is done on" Foreground="#606060" VerticalAlignment="Center" />
+      <Button Classes="link" Content="radio-browser.info" Click="RadioBrowserLink_Click"
+              ToolTip.Tip="https://www.radio-browser.info" />
+    </StackPanel>
+  </StackPanel>
+
+  <Window.Styles>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="#0066CC" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#004C99" />
+      <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+    </Style>
+  </Window.Styles>
+</Window>

@@ -1,0 +1,72 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetRadioLinux.StationInfoDialog"
+        Icon="/Assets/NetRadio.ico"
+        SizeToContent="Height" Width="420" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="13"
+        KeyDown="Window_KeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.def">
+      <Setter Property="Foreground" Value="#606060" />
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="#0066CC" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#004C99" />
+      <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector="Button.nav">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="14,12,14,12" Spacing="10">
+    <Grid ColumnDefinitions="64,*" ColumnSpacing="12">
+      <Border Width="64" Height="64" BorderBrush="#D0D0D0" BorderThickness="1" Background="#F7F7F7" VerticalAlignment="Top">
+        <Panel>
+          <Image x:Name="FaviconImage" Stretch="Uniform" />
+          <TextBlock x:Name="NoFaviconText" Text="?" FontSize="28" Foreground="#B0B0B0"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Panel>
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="4">
+        <TextBlock x:Name="NameText" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+        <Button x:Name="HomepageLink" Classes="link" Click="HomepageLink_Click">
+          <TextBlock x:Name="HomepageText" TextTrimming="CharacterEllipsis" />
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <TextBox x:Name="UrlBox" IsReadOnly="True" />
+
+    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3">
+      <TextBlock Classes="def" Text="Country:" />
+      <TextBlock x:Name="CountryText" Grid.Column="1" />
+      <TextBlock Classes="def" Grid.Row="1" Text="Language:" />
+      <TextBlock x:Name="LanguageText" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" />
+      <TextBlock Classes="def" Grid.Row="2" Text="Votes:" />
+      <TextBlock x:Name="VotesText" Grid.Row="2" Grid.Column="1" />
+      <TextBlock Classes="def" Grid.Row="3" Text="Codec:" />
+      <TextBlock x:Name="CodecText" Grid.Row="3" Grid.Column="1" />
+      <TextBlock Classes="def" Grid.Row="4" Text="Bitrate:" />
+      <TextBlock x:Name="BitrateText" Grid.Row="4" Grid.Column="1" />
+    </Grid>
+
+    <UniformGrid Columns="3" Margin="0,4,0,0">
+      <Button x:Name="PreviousButton" Classes="nav" Margin="0,0,3,0" Content="Previous (PgUp)" Click="PreviousButton_Click" />
+      <Button x:Name="NextButton" Classes="nav" Margin="3,0" Content="Next (PgDn)" Click="NextButton_Click" />
+      <Button Classes="nav" Margin="3,0,0,0" Content="Close (Esc)" IsDefault="True" IsCancel="True" Click="CloseButton_Click" />
+    </UniformGrid>
+  </StackPanel>
+</Window>

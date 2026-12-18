@@ -20,7 +20,7 @@ public partial class ConfirmDialog : Window
         dialog.MessageText.Text = message;
         dialog.YesButton.Content = yesText;
         dialog.NoButton.Content = noText;
-        return await dialog.ShowDialog<bool>(owner);
+        return await dialog.ShowModalAsync<bool>(owner);
     }
 
     /// <summary>Meldung mit nur einem Knopf „OK“.</summary>
@@ -31,7 +31,7 @@ public partial class ConfirmDialog : Window
         dialog.MessageText.Text = message;
         dialog.YesButton.Content = "OK";
         dialog.NoButton.IsVisible = false;
-        await dialog.ShowDialog<bool>(owner);
+        await dialog.ShowModalAsync<bool>(owner);
     }
 
     private void YesButton_Click(object? sender, RoutedEventArgs e) => Close(true);
