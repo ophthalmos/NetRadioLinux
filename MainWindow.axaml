@@ -209,7 +209,8 @@
                   </Grid>
                 </StackPanel>
               </local:WidthNeutralDecorator>
-              <local:LevelMeter x:Name="Level" Grid.Column="1" Width="16" Margin="4,0,0,0" ToolTip.Tip="Level" />
+              <local:LevelMeter x:Name="Level" Grid.Column="1" Width="16" Margin="4,0,0,0" ToolTip.Tip="Level"
+                                PointerPressed="Level_PointerPressed" />
             </Grid>
           </Border>
 
@@ -435,6 +436,14 @@
             </StackPanel>
           </Border>
         </StackPanel>
+      </TabItem>
+
+      <!-- ==== Spektrum (nur Symbol, wie in der Windows-Fassung) ==== -->
+      <TabItem ToolTip.Tip="Visualization (F12)">
+        <TabItem.Header>
+          <Image Source="/Assets/18_graphic.png" Width="16" Height="16" />
+        </TabItem.Header>
+        <local:SpectrumDisplay x:Name="Spectrum" Margin="2,4,2,2" />
       </TabItem>
 
       <!-- ==== MiniPlayer: Reiter wie ein Knopf (nur Symbol, wie in der Windows-Fassung) ==== -->

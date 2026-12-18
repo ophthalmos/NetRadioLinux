@@ -36,7 +36,7 @@ public partial class MiniPlayerWindow : Window
     public event Action? ReloadRequested;
     public event Action<StationItem>? StationSelected;
     public event Action<int>? VolumeRequested;       // neue Lautstärke 0…100
-    public event Action<Key>? FunctionKeyPressed;    // F4, F5 (und später F12) zeigen das Hauptfenster mit dem Reiter
+    public event Action<Key>? FunctionKeyPressed;    // F4, F5 und F12 zeigen das Hauptfenster mit dem Reiter
 
     public MiniPlayerWindow()
     {
@@ -260,7 +260,7 @@ public partial class MiniPlayerWindow : Window
                 StationCombo.Focus();
                 StationCombo.IsDropDownOpen = !StationCombo.IsDropDownOpen || e.Key == Key.Down;
                 break;
-            case Key.F4 or Key.F5 when e.KeyModifiers == KeyModifiers.None:
+            case Key.F4 or Key.F5 or Key.F12 when e.KeyModifiers == KeyModifiers.None:
                 FunctionKeyPressed?.Invoke(e.Key);
                 break;
             case Key.Space when !comboFocused:

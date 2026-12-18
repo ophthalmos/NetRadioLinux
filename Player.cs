@@ -234,6 +234,15 @@ internal sealed class Player : IDisposable
         return level == -1 ? (0, 0) : (Bass.LoWord(level) / 32768.0, Bass.HiWord(level) / 32768.0);
     }
 
+    /// <summary>FFT-Werte für die Spektrumanzeige (1024 Werte, BASS_DATA_FFT2048) und die Abtastrate; false ohne Stream.</summary>
+    public bool GetFft(float[] fft, out int sampleRate)
+    {
+        sampleRate = 0;
+        if (_stream == 0 || Bass.BASS_ChannelGetData(_stream, fft, (int)BASSData.BASS_DATA_FFT2048) < 0) { return false; }
+        sampleRate = Bass.BASS_ChannelGetInfo(_stream)?.freq ?? 44100;
+        return true;
+    }
+
     /// <summary>Stoppt die Wiedergabe; ein gerade geöffneter Stream wird verworfen.</summary>
     public void Stop()
     {

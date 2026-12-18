@@ -22,11 +22,13 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
-    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, MiniPlayerTab = 4;
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, SpectrumTab = 4, MiniPlayerTab = 5;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
     private readonly DispatcherTimer _levelTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly DispatcherTimer _spectrumTimer = new() { Interval = TimeSpan.FromMilliseconds(47) }; // ~21 Bilder/s wie in Windows
+    private readonly float[] _fft = new float[1024];
     private readonly Stopwatch _playTime = new();
     private AppSettings _settings = new();
     private StationItem? _current;            // gewählter Sender (spielt, verbindet, pausiert oder gestoppt)
@@ -55,6 +57,7 @@ public partial class MainWindow : Window
         _settings = AppSettings.Load();
         if (Program.StartMini || _settings.StartMode == 1) { Opacity = 0; } // Start im MiniPlayer: Hauptfenster nicht aufblitzen lassen
         _levelTimer.Tick += LevelTimer_Tick;
+        _spectrumTimer.Tick += SpectrumTimer_Tick;
         // Tastenkürzel vor den Steuerelementen auswerten: Die Leertaste soll Play/Pause schalten, nicht den fokussierten Knopf
         // auslösen. Ein Tunnel-Handler lässt sich in XAML nicht eintragen.
         AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
@@ -103,6 +106,7 @@ public partial class MainWindow : Window
         if (_mini?.IsVisible == true) { SaveMiniPosition(); } // Ende aus dem MiniPlayer heraus
         _settings.Save();
         _levelTimer.Stop();
+        _spectrumTimer.Stop();
         _player.TagsChanged -= Player_TagsChanged;
         _player.ConnectionLost -= Player_ConnectionLost;
         _player.RecordingEnded -= Player_RecordingEnded;
@@ -121,6 +125,7 @@ public partial class MainWindow : Window
         var tab = MainTabs.SelectedIndex;
         if (_previousTab == StationsTab) { EndEdit(true); }
         if (_previousTab == HistoryTab && tab != HistoryTab) { SortHistoryNormal(); } // wie in der Windows-Fassung
+        if (tab != SpectrumTab) { _spectrumTimer.Stop(); }
         _previousTab = tab;
         switch (tab)
         {
@@ -145,6 +150,11 @@ public partial class MainWindow : Window
                 UpdateHistoryButtons();
                 UpdateHistoryStatus();
                 Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
+                break;
+            case SpectrumTab:
+                SizeToContent = SizeToContent.Manual;
+                StatusText.Text = _miniSong; // Titel in der Statuszeile, wie in der Windows-Fassung
+                _spectrumTimer.Start();
                 break;
             case MiniPlayerTab: // Reiter wie ein Knopf: zum MiniPlayer wechseln (wie in der Windows-Fassung)
                 Dispatcher.UIThread.Post(() =>
@@ -193,11 +203,12 @@ public partial class MainWindow : Window
             return;
         }
         if (MainTabs.SelectedIndex == PlayerTab) { HandlePlayerKey(e); }
+        else if (MainTabs.SelectedIndex == SpectrumTab) { HandleSpectrumKey(e); }
         else if (MainTabs.SelectedIndex == StationsTab && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
     }
 
     /// <summary>Funktionstasten der Reiter wie in der Windows-Fassung: F4 Player, F2 Stations (dort: Zeile bearbeiten),
-    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings.</summary>
+    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings, F12 Spektrum (dort: zurück zum Player).</summary>
     private bool HandleTabKey(Key key)
     {
         switch (key)
@@ -209,6 +220,7 @@ public partial class MainWindow : Window
                 else { SortHistoryNormal(); }
                 return true;
             case Key.F8 when MainTabs.SelectedIndex != SettingsTab: MainTabs.SelectedIndex = SettingsTab; return true;
+            case Key.F12: MainTabs.SelectedIndex = MainTabs.SelectedIndex == SpectrumTab ? PlayerTab : SpectrumTab; return true;
             default: return false;
         }
     }
@@ -317,6 +329,7 @@ public partial class MainWindow : Window
         _pausedSince = null;
         _lastTagText = null;
         ClearLevels();
+        Spectrum.Clear();
         StationText.Text = station.LongName;
         TitleText.Text = "-";
         ShowUrlLine(station.Url);
@@ -396,6 +409,7 @@ public partial class MainWindow : Window
         _playTime.Stop();
         _pausedSince = null;
         ClearLevels();
+        Spectrum.Clear();
         TitleText.Text = "-";
         SetMiniSong("NetRadio");
         UpdatePlayButton();
@@ -588,6 +602,39 @@ public partial class MainWindow : Window
         }
     }
 
+    // ==== Spektrum ====
+
+    private void SpectrumTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_player.IsPlaying || !IsVisible)
+        {
+            Spectrum.ClearBars(); // Pause: Balken aus, Peak-Hold-Striche bleiben stehen (wie in der Windows-Fassung)
+            return;
+        }
+        if (_player.GetFft(_fft, out var sampleRate)) { Spectrum.SetFft(_fft, sampleRate); }
+    }
+
+    /// <summary>Klick auf den Pegel zeigt die Spektrumanzeige, solange ein Sender spielt (wie in der Windows-Fassung).</summary>
+    private void Level_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_player.IsPlaying && e.GetCurrentPoint(Level).Properties.IsLeftButtonPressed) { MainTabs.SelectedIndex = SpectrumTab; }
+    }
+
+    /// <summary>Tasten im Spektrum-Tab: Play/Pause, Lautstärke, Neu verbinden (wie im Player-Tab der Windows-Fassung).</summary>
+    private void HandleSpectrumKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) { return; }
+        switch (e.Key)
+        {
+            case Key.Space: PlayPause(); break;
+            case Key.Add or Key.OemPlus: SetVolume(_settings.Volume + 1); break;
+            case Key.Subtract or Key.OemMinus: SetVolume(_settings.Volume - 1); break;
+            case Key.Back: Reload(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
     // ==== MiniPlayer ====
 
     /// <summary>Hauptfenster verbergen und den MiniPlayer zeigen (Reiter „MiniPlayer“, Esc im Player-Tab, Startmodus).</summary>
@@ -603,7 +650,7 @@ public partial class MainWindow : Window
             _mini.ReloadRequested += Reload;
             _mini.StationSelected += station => { if (station != _current || !_player.HasStream) { _ = PlayStationAsync(station); } };
             _mini.VolumeRequested += SetVolume;
-            _mini.FunctionKeyPressed += key => ShowMainWindow(key == Key.F5 ? HistoryTab : PlayerTab);
+            _mini.FunctionKeyPressed += key => ShowMainWindow(key switch { Key.F5 => HistoryTab, Key.F12 => SpectrumTab, _ => PlayerTab });
         }
         _mini.SetStations(MiniStations(), _current);
         _mini.SetSong(_miniSong);
@@ -660,6 +707,7 @@ public partial class MainWindow : Window
     {
         _miniSong = text;
         _mini?.SetSong(text);
+        if (MainTabs.SelectedIndex == SpectrumTab) { StatusText.Text = text; }
     }
 
     private void ClearLevels()

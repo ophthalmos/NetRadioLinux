@@ -50,6 +50,7 @@
     <AvaloniaResource Include="..\NetRadio\img\18_restore3.png" Link="Assets\18_restore3.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_close.png" Link="Assets\18_close.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_launch.png" Link="Assets\18_launch.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_graphic.png" Link="Assets\18_graphic.png" />
   </ItemGroup>
 
   <!-- BASS für Linux (x86_64) von un4seen.com: libbass.so und Plugins wie libbass_aac.so, landen neben dem Programm -->
