@@ -10,8 +10,11 @@ internal static class Log
 {
     private static readonly Lock Sync = new();
 
-    /// <summary>Ordner für Senderliste und Protokoll: $XDG_CONFIG_HOME/NetRadio, meist ~/.config/NetRadio.</summary>
-    public static string ConfigDirectory { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetRadio");
+    /// <summary>Ordner für Senderliste, Einstellungen und Protokoll: $XDG_CONFIG_HOME/NetRadio, meist ~/.config/NetRadio.
+    /// Unter Windows (nur zum Entwickeln) „NetRadioLinux“, damit die Dateien der Windows-Fassung unberührt bleiben.
+    /// Die Umgebungsvariable NETRADIO_CONFIG_DIR ersetzt den Ordner (für Tests).</summary>
+    public static string ConfigDirectory { get; } = Environment.GetEnvironmentVariable("NETRADIO_CONFIG_DIR") is { Length: > 0 } dir ? dir
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), OperatingSystem.IsWindows() ? "NetRadioLinux" : "NetRadio");
 
     public static string FilePath { get; } = Path.Combine(ConfigDirectory, "NetRadio.log");
 

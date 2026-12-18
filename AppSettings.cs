@@ -1,0 +1,42 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace NetRadioLinux;
+
+/// <summary>Einstellungen in ~/.config/NetRadio/NetRadio.settings.json.</summary>
+internal sealed class AppSettings
+{
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+
+    /// <summary>Lautstärke 0…100.</summary>
+    public int Volume { get; set; } = 80;
+
+    private static string FilePath => Path.Combine(Log.ConfigDirectory, "NetRadio.settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath)) { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new(); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Log.Write("Einstellungen nicht lesbar: " + ex.Message);
+        }
+        return new();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Log.ConfigDirectory);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Einstellungen nicht gespeichert: " + ex.Message);
+        }
+    }
+}

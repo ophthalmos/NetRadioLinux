@@ -7,8 +7,8 @@ using NetRadio.cls;
 
 namespace NetRadioLinux;
 
-/// <summary>Wiedergabe über BASS: Initialisierung, Plugins, Sender öffnen und stoppen, Lautstärke, Titel aus den Metadaten.
-/// Alle öffentlichen Methoden auf dem UI-Thread aufrufen; die Ereignisse kommen aus BASS-Threads.</summary>
+/// <summary>Wiedergabe über BASS: Initialisierung, Plugins, Sender öffnen, Pause und Stopp, Lautstärke, Pegel, Titel aus den
+/// Metadaten. Alle öffentlichen Methoden auf dem UI-Thread aufrufen; die Ereignisse kommen aus BASS-Threads.</summary>
 internal sealed class Player : IDisposable
 {
     /// <summary>Plugins, die geladen werden, sofern sie neben dem Programm liegen. AAC braucht unter Linux libbass_aac.so
@@ -42,7 +42,16 @@ internal sealed class Player : IDisposable
     /// <summary>Angaben zum laufenden Stream oder null.</summary>
     public StreamTags? Tags { get; private set; }
 
-    public bool IsPlaying => _stream != 0;
+    /// <summary>true, wenn beim Öffnen Titel oder Senderangaben gefunden wurden (wie BASS_TAG_GetFromURL).</summary>
+    public bool TagsFound { get; private set; }
+
+    /// <summary>Ein Stream ist geöffnet (spielt, puffert oder ist pausiert).</summary>
+    public bool HasStream => _stream != 0;
+
+    /// <summary>Der Stream spielt oder füllt gerade seinen Puffer nach.</summary>
+    public bool IsPlaying => _stream != 0 && Bass.BASS_ChannelIsActive(_stream) is BASSActive.BASS_ACTIVE_PLAYING or BASSActive.BASS_ACTIVE_STALLED;
+
+    public bool IsPaused => _stream != 0 && Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PAUSED;
 
     /// <summary>Lautstärke 0…1.</summary>
     public float Volume
@@ -62,12 +71,12 @@ internal sealed class Player : IDisposable
         {
             var version = Bass.BASS_GetVersion(4);
             Log.Write("BASS " + version);
-            if (Bass.HiWord(Bass.BASS_GetVersion()) < Bass.BASSVERSION) { return $"Falsche BASS-Version ({version})."; }
+            if (Bass.HiWord(Bass.BASS_GetVersion()) < Bass.BASSVERSION) { return $"Wrong BASS version ({version})."; }
         }
         catch (DllNotFoundException)
         {
             Log.Write("libbass.so fehlt in " + AppContext.BaseDirectory);
-            return "Die BASS-Bibliothek libbass.so fehlt im Programmordner.";
+            return "The BASS library (libbass.so) is missing.";
         }
 
         _agent = Marshal.StringToCoTaskMemUTF8($"NetRadio/{typeof(Player).Assembly.GetName().Version?.ToString(3)} (Linux)");
@@ -82,7 +91,7 @@ internal sealed class Player : IDisposable
         {
             var error = Bass.BASS_ErrorGetCode();
             Log.Write("BASS_Init: " + error);
-            return "Keine Tonausgabe möglich: " + Describe(error);
+            return "No audio output: " + Describe(error);
         }
         _initialized = true;
         Log.Write($"BASS_Init: Gerät {Bass.BASS_GetDevice()} ({Bass.BASS_GetDeviceInfo(Bass.BASS_GetDevice())?.name})");
@@ -103,8 +112,8 @@ internal sealed class Player : IDisposable
     {
         var request = ++_request;
         FreeStream();
-        if (!_initialized) { return "BASS ist nicht initialisiert."; }
-        if (!IsWebUrl(url)) { return "Ungültige Adresse – nur http und https."; }
+        if (!_initialized) { return "BASS is not initialized."; }
+        if (!IsWebUrl(url)) { return "Invalid address – only http and https are supported."; }
 
         Log.Write("Öffne " + url);
         // BASS_ErrorGetCode gilt je Thread: im selben Thread abfragen, in dem der Stream geöffnet wurde
@@ -131,7 +140,7 @@ internal sealed class Player : IDisposable
         Bass.BASS_ChannelSetSync(handle, BASSSync.BASS_SYNC_META, 0, _metaSync, IntPtr.Zero);
         Bass.BASS_ChannelSetSync(handle, BASSSync.BASS_SYNC_OGG_CHANGE, 0, _oggSync, IntPtr.Zero);
         Bass.BASS_ChannelSetSync(handle, BASSSync.BASS_SYNC_DOWNLOAD | BASSSync.BASS_SYNC_ONETIME, 0, _downloadEnded, IntPtr.Zero);
-        tags.ReadFromChannel(handle);
+        TagsFound = tags.ReadFromChannel(handle);
         Bass.BASS_ChannelSetAttribute(handle, BASSAttribute.BASS_ATTRIB_VOL, _volume);
 
         if (!Bass.BASS_ChannelPlay(handle, false))
@@ -143,6 +152,18 @@ internal sealed class Player : IDisposable
         }
         Log.Write($"Spielt: {tags.ChannelInfo} | {tags.Bitrate} kbit/s | Sender „{tags.StationName}“ | Titel „{tags}“");
         return null;
+    }
+
+    public bool Pause() => _stream != 0 && Bass.BASS_ChannelPause(_stream);
+
+    public bool Resume() => _stream != 0 && Bass.BASS_ChannelPlay(_stream, false);
+
+    /// <summary>Pegel je Kanal 0…1.</summary>
+    public (double Left, double Right) GetLevel()
+    {
+        if (_stream == 0) { return (0, 0); }
+        var level = Bass.BASS_ChannelGetLevel(_stream);
+        return level == -1 ? (0, 0) : (Bass.LoWord(level) / 32768.0, Bass.HiWord(level) / 32768.0);
     }
 
     /// <summary>Stoppt die Wiedergabe; ein gerade geöffneter Stream wird verworfen.</summary>
@@ -174,6 +195,7 @@ internal sealed class Player : IDisposable
         Log.Write("Gestoppt");
         _stream = 0;
         Tags = null;
+        TagsFound = false;
     }
 
     #region BASS-Callbacks (BASS-Threads)
@@ -184,6 +206,7 @@ internal sealed class Player : IDisposable
         if (channel != Volatile.Read(ref _stream) || tags is null) { return; }
         if (tags.UpdateFromMeta(Bass.BASS_ChannelGetTags(channel, BASSTag.BASS_TAG_META)))
         {
+            TagsFound = true;
             Log.Write("Titel: " + tags);
             TagsChanged?.Invoke();
         }
@@ -195,6 +218,7 @@ internal sealed class Player : IDisposable
         if (channel != Volatile.Read(ref _stream) || tags is null) { return; }
         if (tags.ReadFromChannel(channel))
         {
+            TagsFound = true;
             Log.Write("Titel: " + tags);
             TagsChanged?.Invoke();
         }
@@ -211,18 +235,25 @@ internal sealed class Player : IDisposable
 
     private static bool IsWebUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
+    /// <summary>Fehlertexte wie in der Windows-Fassung (<c>Utilities.GetErrorDescription</c>), dort nicht enthaltene knapp ergänzt.</summary>
     private static string Describe(BASSError error) => error switch
     {
-        BASSError.BASS_ERROR_FILEOPEN => "Der Sender ist nicht erreichbar.",
-        BASSError.BASS_ERROR_TIMEOUT => "Der Sender antwortet nicht (Zeitüberschreitung).",
-        BASSError.BASS_ERROR_NONET => "Keine Internetverbindung.",
-        BASSError.BASS_ERROR_SSL => "HTTPS ist nicht verfügbar (OpenSSL nicht gefunden).",
-        BASSError.BASS_ERROR_PROTOCOL => "Das Protokoll der Adresse wird nicht unterstützt.",
-        BASSError.BASS_ERROR_DENIED => "Der Sender verlangt eine Anmeldung.",
-        BASSError.BASS_ERROR_FILEFORM => "Das Format des Senders wird nicht unterstützt (fehlt ein Plugin?).",
-        BASSError.BASS_ERROR_CODEC => "Der Codec des Senders wird nicht unterstützt.",
-        BASSError.BASS_ERROR_DEVICE or BASSError.BASS_ERROR_DRIVER => "Das Ausgabegerät ist nicht verfügbar.",
-        BASSError.BASS_ERROR_FORMAT => "Das Ausgabegerät unterstützt das Format nicht.",
-        _ => "BASS-Fehler " + error.ToString().Replace("BASS_ERROR_", string.Empty),
+        BASSError.BASS_ERROR_INIT => "BASS_Init has not been successfully called.",
+        BASSError.BASS_ERROR_PROTOCOL => "The protocol in url is not supported",
+        BASSError.BASS_ERROR_SSL => "SSL/HTTPS support is not available.",
+        BASSError.BASS_ERROR_DENIED => "A valid username/ password is required.",
+        BASSError.BASS_ERROR_FILEOPEN => "The file could not be opened.",
+        BASSError.BASS_ERROR_FILEFORM => "The file's format is not recognised/supported.",
+        BASSError.BASS_ERROR_UNSTREAMABLE => "The file cannot be streamed.",
+        BASSError.BASS_ERROR_NOTAUDIO => "The file does not contain audio.",
+        BASSError.BASS_ERROR_CODEC => "The file uses a codec that is not available/supported.",
+        BASSError.BASS_ERROR_FORMAT => "The specified format is not supported by the device.",
+        BASSError.BASS_ERROR_TIMEOUT => "The server did not respond to the request.",
+        BASSError.BASS_ERROR_NONET => "No internet connection could be opened.",
+        BASSError.BASS_ERROR_ILLPARAM => "Illegal Parameter. Url is not a valid URL.",
+        BASSError.BASS_ERROR_DRIVER => "There is no available device driver... the device may already be in use.",
+        BASSError.BASS_ERROR_DEVICE => "Illegal device number",
+        BASSError.BASS_ERROR_UNKNOWN => "Unknown Error!",
+        _ => "BASS error " + error.ToString().Replace("BASS_ERROR_", string.Empty),
     };
 }

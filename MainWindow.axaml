@@ -3,40 +3,316 @@
         xmlns:local="using:NetRadioLinux"
         x:Class="NetRadioLinux.MainWindow"
         Title="NetRadio"
-        Width="420" Height="560" MinWidth="320" MinHeight="320"
+        Icon="/Assets/NetRadio.ico"
+        SizeToContent="WidthAndHeight" CanResize="False"
         WindowStartupLocation="CenterScreen"
+        FontSize="13"
         Opened="Window_Opened"
         Closing="Window_Closing">
 
-  <DockPanel Margin="12">
+  <Window.Styles>
+    <!-- Reiter: klein wie in der Windows-Fassung statt der großen Fluent-Überschriften -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="10,4,10,5" />
+    </Style>
 
-    <!-- Anzeige: Sender, Titel, Format -->
-    <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
-      <TextBlock x:Name="StationText" Text="Kein Sender" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-      <TextBlock x:Name="TitleText" Text="Wähle einen Sender per Doppelklick." TextWrapping="Wrap" MinHeight="40" />
-      <TextBlock x:Name="InfoText" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
-    </StackPanel>
+    <!-- Anzeige -->
+    <Style Selector="Border.display">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="#7A7A7A" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="5,4,3,4" />
+    </Style>
+    <Style Selector="TextBlock.line">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="ProgressBar#VolumeBar">
+      <Setter Property="Foreground" Value="#99B4D1" />
+      <Setter Property="Background" Value="#E6E6E6" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
 
-    <!-- Bedienung -->
-    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0">
-      <Button x:Name="PlayStopButton" Grid.Column="0" Content="Abspielen" MinWidth="100" HorizontalContentAlignment="Center"
-              Click="PlayStopButton_Click" />
-      <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="80" Margin="16,0,8,0"
-              VerticalAlignment="Center" ToolTip.Tip="Lautstärke" ValueChanged="VolumeSlider_ValueChanged" />
-      <TextBlock x:Name="VolumeText" Grid.Column="2" Text="80 %" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
-    </Grid>
+    <!-- Bedienknöpfe: dunkelgrau mit weißen Symbolen (SystemColors.ControlDark, Rahmen schwarz) -->
+    <Style Selector=":is(Button).ctrl">
+      <Setter Property="Background" Value="#A0A0A0" />
+      <Setter Property="BorderBrush" Value="Black" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="MinHeight" Value="29" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Gray" />
+      <Setter Property="BorderBrush" Value="Black" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="DimGray" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#C4C4C4" />
+      <Setter Property="BorderBrush" Value="#8A8A8A" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:disabled Image">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Button.ctrl.paused">
+      <Setter Property="Background" Value="Maroon" />
+    </Style>
+    <Style Selector="Button.ctrl.paused:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#A02020" />
+    </Style>
+
+    <!-- Senderknöpfe -->
+    <Style Selector="Button.station">
+      <Setter Property="Background" Value="#FDFDFD" />
+      <Setter Property="BorderBrush" Value="#ADADAD" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="MinWidth" Value="80" />
+      <Setter Property="MaxWidth" Value="124" />
+      <Setter Property="MinHeight" Value="29" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="Padding" Value="3,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.station:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#E5F1FB" />
+      <Setter Property="BorderBrush" Value="#0078D7" />
+    </Style>
+    <Style Selector="Button.station:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#CCE4F7" />
+    </Style>
+    <Style Selector="Button.station.empty">
+      <Setter Property="Foreground" Value="#8A8A8A" />
+    </Style>
+    <Style Selector="Button.station.active">
+      <Setter Property="Background" Value="#0078D7" />
+      <Setter Property="BorderBrush" Value="#005A9E" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.station.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1A86DB" />
+      <Setter Property="BorderBrush" Value="#005A9E" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
 
     <!-- Senderliste -->
-    <ListBox x:Name="StationList" DoubleTapped="StationList_DoubleTapped" KeyDown="StationList_KeyDown">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="local:Station">
-          <Grid ColumnDefinitions="32,*">
-            <TextBlock Grid.Column="0" Text="{Binding Number}" Opacity="0.6" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-          </Grid>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+    <Style Selector="ListBox#StationGrid ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Grid.header">
+      <Setter Property="Background" Value="#F0F0F0" />
+    </Style>
+    <Style Selector="Grid.header TextBlock">
+      <Setter Property="Margin" Value="4,3" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.num">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="Foreground" Value="#606060" />
+    </Style>
+    <Style Selector="TextBlock.num.parked">
+      <Setter Property="Foreground" Value="#B8B8B8" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Margin" Value="4,3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBox.cell">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="3,2" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.list">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="MinHeight" Value="29" />
+      <Setter Property="Margin" Value="1" />
+    </Style>
 
+    <!-- Statuszeile -->
+    <Style Selector="Border.status">
+      <Setter Property="Background" Value="#F0F0F0" />
+      <Setter Property="BorderBrush" Value="#D7D7D7" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+      <Setter Property="Padding" Value="6,3" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+
+    <Border DockPanel.Dock="Bottom" Classes="status">
+      <TextBlock x:Name="StatusText" Text="Ready" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+    </Border>
+
+    <TabControl x:Name="MainTabs" Padding="0" Margin="4,2,4,4" SelectionChanged="MainTabs_SelectionChanged">
+
+      <!-- ==== Player ==== -->
+      <TabItem Header="Player">
+        <StackPanel x:Name="PlayerPanel" Margin="2,4,2,2">
+
+          <Border Classes="display">
+            <Border.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Google Songtitle" Click="GoogleMenuItem_Click" />
+                <MenuItem Header="Copy to Clipboard" Click="CopyMenuItem_Click" />
+              </ContextMenu>
+            </Border.ContextMenu>
+            <Grid ColumnDefinitions="*,Auto">
+              <local:WidthNeutralDecorator>
+                <StackPanel>
+                  <TextBlock x:Name="StationText" Classes="line" FontWeight="Bold" Text="-" PointerPressed="DisplayText_PointerPressed"
+                             ToolTip.Tip="{Binding $self.Text}" />
+                  <TextBlock x:Name="TitleText" Classes="line" Text="-" PointerPressed="DisplayText_PointerPressed"
+                             ToolTip.Tip="{Binding $self.Text}" />
+                  <TextBlock x:Name="InfoText" Classes="line" Text="-" PointerPressed="DisplayText_PointerPressed" />
+                  <TextBlock x:Name="UrlText" Classes="line" Text="-" PointerPressed="DisplayText_PointerPressed"
+                             ToolTip.Tip="{Binding $self.Text}" />
+                  <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,5,0,1">
+                    <Image Source="/Assets/volume.png" Width="16" Height="16" Margin="1,0,8,0" />
+                    <ProgressBar x:Name="VolumeBar" Grid.Column="1" Minimum="0" Maximum="100" Value="80"
+                                 Height="10" MinHeight="10" VerticalAlignment="Center" ToolTip.Tip="Volume"
+                                 PointerPressed="VolumeBar_PointerPressed" PointerMoved="VolumeBar_PointerMoved"
+                                 PointerReleased="VolumeBar_PointerReleased" PointerWheelChanged="Volume_PointerWheelChanged" />
+                    <TextBlock x:Name="VolumeText" Grid.Column="2" Text="80" MinWidth="30" TextAlignment="Right" FontSize="12"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </StackPanel>
+              </local:WidthNeutralDecorator>
+              <local:LevelMeter x:Name="Level" Grid.Column="1" Width="16" Margin="4,0,0,0" ToolTip.Tip="Level" />
+            </Grid>
+          </Border>
+
+          <UniformGrid Columns="5" Margin="0,5,0,0">
+            <Button x:Name="PlayPauseButton" Classes="ctrl" ToolTip.Tip="Play/Pause (Space)" Click="PlayPauseButton_Click">
+              <Panel>
+                <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
+                <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
+              </Panel>
+            </Button>
+            <RepeatButton Classes="ctrl" ToolTip.Tip="Decrease Volume (-)" Delay="400" Interval="40" Click="DecreaseButton_Click">
+              <Image Source="/Assets/volume_down_white.png" Width="16" Height="16" />
+            </RepeatButton>
+            <RepeatButton Classes="ctrl" ToolTip.Tip="Increase Volume (+)" Delay="400" Interval="40" Click="IncreaseButton_Click">
+              <Image Source="/Assets/volume_up_white.png" Width="16" Height="16" />
+            </RepeatButton>
+            <Button Classes="ctrl" ToolTip.Tip="Reload (Backspace)" Click="ReloadButton_Click">
+              <Image Source="/Assets/replay_white.png" Width="16" Height="16" />
+            </Button>
+            <Button Classes="ctrl" ToolTip.Tip="Record (Ins) – not available yet" IsEnabled="False">
+              <Image Source="/Assets/mic_white.png" Width="16" Height="16" />
+            </Button>
+          </UniformGrid>
+
+          <ItemsControl x:Name="StationButtons" Margin="0,5,0,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="5" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:StationItem">
+                <Button Classes="station" Classes.active="{Binding IsActive}" Classes.empty="{Binding !IsValid}"
+                        ToolTip.Tip="{Binding ToolTipText}" Click="StationButton_Click">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Edit station button" Click="EditStationButtonMenuItem_Click" />
+                      <Separator />
+                      <MenuItem Header="Search new station" IsEnabled="False" />
+                    </ContextMenu>
+                  </Button.ContextMenu>
+                  <TextBlock Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+        </StackPanel>
+      </TabItem>
+
+      <!-- ==== Stations ==== -->
+      <TabItem Header="Stations">
+        <DockPanel Margin="2,4,2,2">
+          <UniformGrid DockPanel.Dock="Bottom" Columns="3" Margin="0,4,0,0">
+            <Button Classes="list" Content="Search..." IsEnabled="False" ToolTip.Tip="Search radio-browser.info – not available yet" />
+            <Button x:Name="MoveUpButton" Classes="list" Content="▲ Move Up" Click="MoveUpButton_Click" />
+            <Button x:Name="MoveDownButton" Classes="list" Content="▼ Move Down" Click="MoveDownButton_Click" />
+          </UniformGrid>
+          <Border BorderBrush="#ADADAD" BorderThickness="1">
+            <DockPanel>
+              <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="36,*,*">
+                <TextBlock Grid.Column="1" Text="Station Name" />
+                <TextBlock Grid.Column="2" Text="URL" />
+              </Grid>
+              <ListBox x:Name="StationGrid" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       DoubleTapped="StationGrid_DoubleTapped" SelectionChanged="StationGrid_SelectionChanged">
+                <ListBox.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Edit" InputGesture="F2" Click="EditMenuItem_Click" />
+                    <MenuItem Header="Add" InputGesture="Insert" Click="AddMenuItem_Click" />
+                    <MenuItem Header="Delete" InputGesture="Delete" Click="DeleteMenuItem_Click" />
+                    <MenuItem Header="Move to...">
+                      <MenuItem Header="1." Tag="1" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="2." Tag="2" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="3." Tag="3" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="4." Tag="4" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="5." Tag="5" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="6." Tag="6" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="7." Tag="7" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="8." Tag="8" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="9." Tag="9" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="10." Tag="10" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="11." Tag="11" Click="MoveToMenuItem_Click" />
+                      <MenuItem Header="12." Tag="12" Click="MoveToMenuItem_Click" />
+                      <Separator />
+                      <MenuItem Header="Up" InputGesture="Alt+Up" Click="MoveUpButton_Click" />
+                      <MenuItem Header="Down" InputGesture="Alt+Down" Click="MoveDownButton_Click" />
+                      <Separator />
+                      <MenuItem Header="Page up" InputGesture="Alt+PageUp" Click="PageUpMenuItem_Click" />
+                      <MenuItem Header="Page down" InputGesture="Alt+PageDown" Click="PageDownMenuItem_Click" />
+                      <Separator />
+                      <MenuItem Header="Top" InputGesture="Alt+Home" Click="TopMenuItem_Click" />
+                      <MenuItem Header="End" InputGesture="Alt+End" Click="EndMenuItem_Click" />
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="Search" IsEnabled="False" />
+                  </ContextMenu>
+                </ListBox.ContextMenu>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:StationItem">
+                    <Grid ColumnDefinitions="36,*,*" Background="Transparent">
+                      <TextBlock Classes="num" Classes.parked="{Binding IsParked}" Text="{Binding NumberText}" />
+                      <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding !IsEditing}" />
+                      <TextBox Grid.Column="1" Classes="cell" Text="{Binding Name}" IsVisible="{Binding IsEditing}"
+                               KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" />
+                      <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding !IsEditing}" />
+                      <TextBox Grid.Column="2" Classes="cell" Text="{Binding Url}" IsVisible="{Binding IsEditing}"
+                               KeyDown="EditBox_KeyDown" LostFocus="EditBox_LostFocus" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+        </DockPanel>
+      </TabItem>
+
+    </TabControl>
   </DockPanel>
 </Window>

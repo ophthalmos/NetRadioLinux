@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetRadioLinux.ConfirmDialog"
+        Title="NetRadio"
+        Icon="/Assets/NetRadio.ico"
+        SizeToContent="WidthAndHeight" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        MinWidth="300" MaxWidth="460">
+  <StackPanel Margin="16,14,16,12" Spacing="6">
+    <TextBlock x:Name="HeadingText" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+    <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6" Margin="0,10,0,0">
+      <Button x:Name="YesButton" Content="Yes" MinWidth="76" HorizontalContentAlignment="Center" IsDefault="True" Click="YesButton_Click" />
+      <Button Content="No" MinWidth="76" HorizontalContentAlignment="Center" IsCancel="True" Click="NoButton_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

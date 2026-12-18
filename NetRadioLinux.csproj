@@ -29,6 +29,18 @@
     <Compile Include="..\NetRadio\cls\StreamTags.cs" Link="Shared\StreamTags.cs" />
   </ItemGroup>
 
+  <!-- Symbole der Windows-Fassung, ebenfalls verknüpft -->
+  <ItemGroup>
+    <AvaloniaResource Include="..\NetRadio\img\NetRadio.ico" Link="Assets\NetRadio.ico" />
+    <AvaloniaResource Include="..\NetRadio\img\play_white.png" Link="Assets\play_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\pause_white.png" Link="Assets\pause_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\volume_down_white.png" Link="Assets\volume_down_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\volume_up_white.png" Link="Assets\volume_up_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\replay_white.png" Link="Assets\replay_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\mic_white.png" Link="Assets\mic_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\volume.png" Link="Assets\volume.png" />
+  </ItemGroup>
+
   <!-- BASS für Linux (x86_64) von un4seen.com: libbass.so und Plugins wie libbass_aac.so, landen neben dem Programm -->
   <ItemGroup>
     <None Include="lib\linux-x64\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

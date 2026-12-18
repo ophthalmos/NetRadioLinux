@@ -1,141 +1,574 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace NetRadioLinux;
 
 public partial class MainWindow : Window
 {
+    private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
+    private const string ReadyText = "Ready";
+
     private readonly Player _player = new();
-    private List<Station> _stations = [];
-    private Station? _current; // gewählter Sender, auch während des Verbindens; null = gestoppt
-    private bool _audioReady;
+    private readonly ObservableCollection<StationItem> _rows = [];
+    private readonly DispatcherTimer _levelTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly Stopwatch _playTime = new();
+    private AppSettings _settings = new();
+    private StationItem? _current;            // gewählter Sender (spielt, verbindet, pausiert oder gestoppt)
+    private int _playRequest;                 // zählt Abspielwünsche; ältere Antworten werden verworfen
+    private string _infoBase = string.Empty;  // Formatzeile ohne Spielzeit
+    private int _shownSeconds = -1;
+    private DateTime? _pausedSince;
+    private string? _initError;
+    private bool _stationsChanged;
+    private TextBlock? _displayLine;          // Anzeigezeile unter dem Rechtsklick (Copy to Clipboard)
+    private StationItem? _editing;
+    private (string Name, string Url) _editBackup;
 
     public MainWindow()
     {
         InitializeComponent();
+        _levelTimer.Tick += LevelTimer_Tick;
+        // Tastenkürzel vor den Steuerelementen auswerten: Die Leertaste soll Play/Pause schalten, nicht den fokussierten Knopf
+        // auslösen. Ein Tunnel-Handler lässt sich in XAML nicht eintragen.
+        AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
     }
 
     // ==== Fenster ====
 
     private void Window_Opened(object? sender, EventArgs e)
     {
-        _stations = StationStore.Load();
-        StationList.ItemsSource = _stations;
-        if (_stations.Count > 0) { StationList.SelectedIndex = 0; }
+        _settings = AppSettings.Load();
+        foreach (var item in StationStore.Load()) { _rows.Add(item); }
+        StationGrid.ItemsSource = _rows;
+        RefreshStationButtons();
+        SetVolume(_settings.Volume);
 
         _player.TagsChanged += Player_TagsChanged;
         _player.ConnectionLost += Player_ConnectionLost;
-        _player.Volume = (float)(VolumeSlider.Value / 100);
-        var error = _player.Init();
-        _audioReady = error is null;
-        if (!_audioReady) { TitleText.Text = error; }
-        UpdateButton();
-
-        if (_audioReady && Program.StartStation is int number && _stations.Find(s => s.Number == number) is { } start)
+        _initError = _player.Init();
+        if (_initError is not null)
         {
-            StationList.SelectedItem = start;
-            _ = PlayAsync(start);
+            InfoText.Text = _initError;
+            StatusText.Text = _initError;
+        }
+        UpdatePlayButton();
+
+        if (Program.StartStation is int number && number >= 1 && number <= _rows.Count && _rows[number - 1].IsValid)
+        {
+            _ = PlayStationAsync(_rows[number - 1]);
         }
     }
 
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
+        EndEdit(true);
+        if (_stationsChanged) { StationStore.Save(_rows); }
+        _settings.Save();
+        _levelTimer.Stop();
         _player.TagsChanged -= Player_TagsChanged;
         _player.ConnectionLost -= Player_ConnectionLost;
         _player.Dispose();
         Log.Write("Ende");
     }
 
-    // ==== Bedienung ====
-
-    private void StationList_DoubleTapped(object? sender, TappedEventArgs e)
+    private void MainTabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (StationList.SelectedItem is Station station) { _ = PlayAsync(station); }
-    }
-
-    private void StationList_KeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && StationList.SelectedItem is Station station)
+        if (!ReferenceEquals(e.Source, MainTabs) || StationGrid is null) { return; } // auch die Senderliste meldet SelectionChanged
+        if (MainTabs.SelectedIndex == 0)
         {
-            _ = PlayAsync(station);
-            e.Handled = true;
+            EndEdit(true);
+            if (_stationsChanged)
+            {
+                StationStore.Save(_rows);
+                _stationsChanged = false;
+                RefreshStationButtons();
+            }
+            SizeToContent = SizeToContent.WidthAndHeight; // der Player-Tab bestimmt die Fenstergröße
+            StatusText.Text = _initError ?? ReadyText;
+        }
+        else
+        {
+            SizeToContent = SizeToContent.Manual; // die anderen Tabs übernehmen die Größe des Player-Tabs
+            UpdateStationsStatus();
+            if (StationGrid.SelectedItem is null) { StationGrid.SelectedItem = _current ?? _rows.FirstOrDefault(); }
+            Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
         }
     }
 
-    private void PlayStopButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_current is not null) { Stop(); }
-        else if (StationList.SelectedItem is Station station) { _ = PlayAsync(station); }
-    }
-
-    private void VolumeSlider_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
-    {
-        _player.Volume = (float)(e.NewValue / 100);
-        if (VolumeText is not null) { VolumeText.Text = $"{e.NewValue:0} %"; }
-    }
-
-    // ==== Wiedergabe ====
-
-    private async Task PlayAsync(Station station)
-    {
-        if (!_audioReady) { return; }
-        _current = station;
-        StationText.Text = station.DisplayName;
-        TitleText.Text = "Verbinde …";
-        InfoText.Text = string.Empty;
-        UpdateButton();
-
-        var error = await _player.PlayAsync(station.Url);
-        if (_current != station) { return; } // inzwischen anderer Sender oder gestoppt
-        if (error is not null)
+        if (e.Key == Key.Q && e.KeyModifiers == KeyModifiers.Control)
         {
-            _current = null;
-            TitleText.Text = error;
-            UpdateButton();
+            Close();
+            e.Handled = true;
             return;
         }
-        ShowTags();
+        if (FocusManager?.GetFocusedElement() is TextBox) { return; } // Eingaben in der Senderliste nicht abfangen
+        if (MainTabs.SelectedIndex == 0) { HandlePlayerKey(e); }
+        else if (MainTabs.SelectedIndex == 1 && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
     }
 
-    private void Stop()
+    // ==== Player-Tab: Bedienung ====
+
+    private void StationButton_Click(object? sender, RoutedEventArgs e)
     {
-        _current = null;
-        _player.Stop();
-        TitleText.Text = "Gestoppt";
-        InfoText.Text = string.Empty;
-        UpdateButton();
+        if ((sender as Control)?.DataContext is not StationItem station) { return; }
+        if (!station.IsValid) { ShowInStationList(station, edit: false); } // leerer Platz: in der Senderliste zeigen
+        else if (station != _current || !_player.HasStream) { _ = PlayStationAsync(station); }
     }
 
-    private void ShowTags()
+    private void EditStationButtonMenuItem_Click(object? sender, RoutedEventArgs e)
     {
+        if ((sender as Control)?.DataContext is StationItem station) { ShowInStationList(station, edit: true); }
+    }
+
+    private void PlayPauseButton_Click(object? sender, RoutedEventArgs e) => PlayPause();
+
+    private void DecreaseButton_Click(object? sender, RoutedEventArgs e) => SetVolume(_settings.Volume - 1);
+
+    private void IncreaseButton_Click(object? sender, RoutedEventArgs e) => SetVolume(_settings.Volume + 1);
+
+    private void ReloadButton_Click(object? sender, RoutedEventArgs e) => Reload();
+
+    private void VolumeBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(VolumeBar).Properties.IsLeftButtonPressed) { return; }
+        e.Pointer.Capture(VolumeBar);
+        SetVolumeFromPointer(e);
+        e.Handled = true;
+    }
+
+    private void VolumeBar_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (ReferenceEquals(e.Pointer.Captured, VolumeBar)) { SetVolumeFromPointer(e); }
+    }
+
+    private void VolumeBar_PointerReleased(object? sender, PointerReleasedEventArgs e) => e.Pointer.Capture(null);
+
+    private void Volume_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        var delta = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X; // mit Umschalt liefern manche Systeme waagerechtes Scrollen
+        var step = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 10 : 1;
+        SetVolume(_settings.Volume + (delta > 0 ? step : -step));
+        e.Handled = true;
+    }
+
+    private void DisplayText_PointerPressed(object? sender, PointerPressedEventArgs e) => _displayLine = sender as TextBlock;
+
+    private async void GoogleMenuItem_Click(object? sender, RoutedEventArgs e)
+    {
+        var title = TitleText.Text?.Trim();
+        if (string.IsNullOrEmpty(title) || title == "-") { return; }
+        await Launcher.LaunchUriAsync(new Uri("https://www.google.com/search?q=" + Uri.EscapeDataString(title)));
+    }
+
+    private async void CopyMenuItem_Click(object? sender, RoutedEventArgs e)
+    {
+        var text = (_displayLine ?? TitleText).Text;
+        if (string.IsNullOrEmpty(text) || text == "-" || Clipboard is null) { return; }
+        await Clipboard.SetTextAsync(text);
+    }
+
+    private void HandlePlayerKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) { return; }
+        switch (e.Key)
+        {
+            case Key.Space: PlayPause(); break;
+            case Key.Add or Key.OemPlus: SetVolume(_settings.Volume + 1); break;
+            case Key.Subtract or Key.OemMinus: SetVolume(_settings.Volume - 1); break;
+            case Key.Back: Reload(); break;
+            case >= Key.D1 and <= Key.D9: PlayNumber(e.Key - Key.D1 + 1); break;
+            case >= Key.NumPad1 and <= Key.NumPad9: PlayNumber(e.Key - Key.NumPad1 + 1); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    // ==== Player-Tab: Wiedergabe ====
+
+    private async Task PlayStationAsync(StationItem station)
+    {
+        var request = ++_playRequest;
+        SetCurrent(station);
+        _levelTimer.Stop();
+        _playTime.Reset();
+        _pausedSince = null;
+        Level.Clear();
+        StationText.Text = station.LongName;
+        TitleText.Text = "-";
+        UrlText.Text = station.Url;
+        if (_initError is not null)
+        {
+            InfoText.Text = _initError;
+            return;
+        }
+        InfoText.Text = "⌛ Connecting...";
+        UpdatePlayButton();
+
+        var error = await _player.PlayAsync(station.Url);
+        if (request != _playRequest) { return; } // inzwischen anderer Sender, Neustart oder Stopp
+        if (error is not null)
+        {
+            InfoText.Text = error;
+            UpdatePlayButton();
+            return;
+        }
         var tags = _player.Tags;
-        if (tags is null) { return; }
-        TitleText.Text = tags.ToString();
-        var info = tags.ChannelInfo?.ToString() ?? string.Empty;
-        if (tags.Bitrate > 0) { info += $" · {tags.Bitrate} kbit/s"; }
-        if (tags.StationName.Length > 0) { info += " · " + tags.StationName; }
-        InfoText.Text = info;
+        _infoBase = tags is null ? string.Empty : FormatChannelInfo(tags);
+        _shownSeconds = -1;
+        _playTime.Restart();
+        UpdateInfoLine();
+        ShowTitle();
+        _levelTimer.Start();
+        UpdatePlayButton();
     }
 
-    private void UpdateButton()
+    private void PlayPause()
     {
-        PlayStopButton.Content = _current is null ? "Abspielen" : "Stopp";
-        PlayStopButton.IsEnabled = _audioReady;
+        if (_player.IsPlaying)
+        {
+            if (_player.Pause())
+            {
+                _playTime.Stop();
+                _pausedSince = DateTime.UtcNow;
+                Level.Clear();
+            }
+        }
+        else if (_player.IsPaused)
+        {
+            if (_player.Resume())
+            {
+                _playTime.Start();
+                _pausedSince = null;
+            }
+        }
+        else { Reload(); }
+        UpdatePlayButton();
+    }
+
+    /// <summary>Gewählten Sender neu verbinden; ohne Auswahl den ersten belegten Knopf.</summary>
+    private void Reload()
+    {
+        var station = _current ?? _rows.Take(StationStore.MaxStations).FirstOrDefault(r => r.IsValid);
+        if (station is { IsValid: true }) { _ = PlayStationAsync(station); }
+    }
+
+    private void PlayNumber(int number)
+    {
+        if (number > _rows.Count || !_rows[number - 1].IsValid) { return; }
+        var station = _rows[number - 1];
+        if (station != _current || !_player.HasStream) { _ = PlayStationAsync(station); }
+    }
+
+    /// <summary>Beendet die Verbindung, der Sender bleibt gewählt (Play verbindet neu).</summary>
+    private void StopStream()
+    {
+        _playRequest++;
+        _player.Stop();
+        _levelTimer.Stop();
+        _playTime.Stop();
+        _pausedSince = null;
+        Level.Clear();
+        TitleText.Text = "-";
+        UpdatePlayButton();
+    }
+
+    private void LevelTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_pausedSince is { } since && DateTime.UtcNow - since > PauseLimit)
+        {
+            StopStream(); // dem Abbruch durch den Server zuvorkommen
+            return;
+        }
+        if (_player.IsPlaying)
+        {
+            var (left, right) = _player.GetLevel();
+            Level.SetLevels(left, right);
+        }
+        if ((int)_playTime.Elapsed.TotalSeconds != _shownSeconds) { UpdateInfoLine(); }
+    }
+
+    private void SetCurrent(StationItem? station)
+    {
+        _current = station;
+        foreach (var row in _rows) { row.IsActive = row == station; }
+    }
+
+    private void ShowTitle()
+    {
+        if (_player.Tags is not { } tags) { return; }
+        TitleText.Text = _player.TagsFound || tags.ShowsStationName ? tags.ToString() : "-";
+    }
+
+    private void UpdateInfoLine()
+    {
+        _shownSeconds = (int)_playTime.Elapsed.TotalSeconds;
+        var time = _playTime.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        InfoText.Text = _infoBase.Length > 0 ? _infoBase + ", " + time : time;
+    }
+
+    /// <summary>„MP3, 48 kHz, Stereo, 128 kbit/s“ wie lblD3 der Windows-Fassung (ohne Spielzeit).</summary>
+    private static string FormatChannelInfo(NetRadio.cls.StreamTags tags)
+    {
+        var text = tags.ChannelInfo?.ToString() ?? string.Empty;
+        text = HzRegex().Replace(text, m => (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " kHz");
+        text = BitRegex().Replace(text, "$1 bit");
+        if (tags.Bitrate > 0) { text += (text.Length > 0 ? ", " : string.Empty) + tags.Bitrate + " kbit/s"; }
+        return text;
+    }
+
+    private void UpdatePlayButton()
+    {
+        var playing = _player.IsPlaying;
+        PlayImage.IsVisible = !playing;
+        PauseImage.IsVisible = playing;
+        PlayPauseButton.Classes.Set("paused", _player.IsPaused);
+    }
+
+    private void SetVolume(int value)
+    {
+        value = Math.Clamp(value, 0, 100);
+        _settings.Volume = value;
+        VolumeBar.Value = value;
+        VolumeText.Text = value.ToString(CultureInfo.InvariantCulture);
+        _player.Volume = value / 100f;
+    }
+
+    private void SetVolumeFromPointer(PointerEventArgs e)
+    {
+        var width = VolumeBar.Bounds.Width;
+        if (width > 0) { SetVolume((int)Math.Round(e.GetPosition(VolumeBar).X / width * 100)); }
+    }
+
+    private void RefreshStationButtons()
+    {
+        StationButtons.ItemsSource = _rows.Take(StationStore.MaxStations).ToList();
+        SetCurrent(_current);
     }
 
     // ==== Ereignisse des Players (BASS-Threads) ====
 
-    private void Player_TagsChanged() => Dispatcher.UIThread.Post(() => { if (_current is not null) { ShowTags(); } });
+    private void Player_TagsChanged() => Dispatcher.UIThread.Post(() => { if (_player.HasStream) { ShowTitle(); } });
 
     private void Player_ConnectionLost() => Dispatcher.UIThread.Post(() =>
     {
-        if (_current is null) { return; }
-        Stop();
-        TitleText.Text = "Der Sender hat die Verbindung beendet.";
+        if (!_player.HasStream || _current is null) { return; }
+        if (_player.IsPaused)
+        {
+            StopStream(); // pausiert: nicht neu verbinden
+            return;
+        }
+        StopStream();
+        InfoText.Text = "◴ Trying to reconnect...";
+        var station = _current;
+        DispatcherTimer.RunOnce(() => { if (_current == station && !_player.HasStream) { _ = PlayStationAsync(station); } }, TimeSpan.FromSeconds(2));
     });
+
+    // ==== Stations-Tab ====
+
+    private void StationGrid_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        e.Handled = true; // nicht an MainTabs weiterreichen
+        var index = StationGrid.SelectedIndex;
+        MoveUpButton.IsEnabled = index > 0;
+        MoveDownButton.IsEnabled = index >= 0 && index < _rows.Count - 1;
+        if (_editing is not null && StationGrid.SelectedItem != _editing) { EndEdit(true); }
+    }
+
+    private void StationGrid_DoubleTapped(object? sender, TappedEventArgs e) => BeginEdit(StationGrid.SelectedItem as StationItem);
+
+    private void EditMenuItem_Click(object? sender, RoutedEventArgs e) => BeginEdit(StationGrid.SelectedItem as StationItem);
+
+    private void AddMenuItem_Click(object? sender, RoutedEventArgs e) => InsertRow();
+
+    private async void DeleteMenuItem_Click(object? sender, RoutedEventArgs e) => await DeleteRowAsync();
+
+    private void MoveUpButton_Click(object? sender, RoutedEventArgs e) => MoveSelectedBy(-1);
+
+    private void MoveDownButton_Click(object? sender, RoutedEventArgs e) => MoveSelectedBy(1);
+
+    private void PageUpMenuItem_Click(object? sender, RoutedEventArgs e) => MoveSelectedBy(-8);
+
+    private void PageDownMenuItem_Click(object? sender, RoutedEventArgs e) => MoveSelectedBy(8);
+
+    private void TopMenuItem_Click(object? sender, RoutedEventArgs e) => MoveSelectedTo(0);
+
+    private void EndMenuItem_Click(object? sender, RoutedEventArgs e) => MoveSelectedTo(_rows.Count - 1);
+
+    private void MoveToMenuItem_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as MenuItem)?.Tag is string tag && int.TryParse(tag, out var number)) { MoveSelectedTo(number - 1); }
+    }
+
+    private void EditBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) { return; }
+        var item = _editing;
+        EndEdit(e.Key == Key.Enter);
+        if (item is not null) { StationGrid.ContainerFromItem(item)?.Focus(); }
+        e.Handled = true;
+    }
+
+    private void EditBox_LostFocus(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_editing is null) { return; }
+        if (FocusManager?.GetFocusedElement() is TextBox { DataContext: var context } && context == _editing) { return; } // Wechsel Name ↔ URL
+        EndEdit(true);
+    });
+
+    private void HandleStationsKey(KeyEventArgs e)
+    {
+        var alt = e.KeyModifiers == KeyModifiers.Alt;
+        switch (e.Key)
+        {
+            case Key.F2 when e.KeyModifiers == KeyModifiers.None: BeginEdit(StationGrid.SelectedItem as StationItem); break;
+            case Key.Insert when e.KeyModifiers == KeyModifiers.None: InsertRow(); break;
+            case Key.Delete when e.KeyModifiers == KeyModifiers.None: _ = DeleteRowAsync(); break;
+            case >= Key.D1 and <= Key.D9 when alt: MoveSelectedTo(e.Key - Key.D1); break;
+            case >= Key.NumPad1 and <= Key.NumPad9 when alt: MoveSelectedTo(e.Key - Key.NumPad1); break;
+            case Key.Home when alt: MoveSelectedTo(0); break;
+            case Key.End when alt: MoveSelectedTo(_rows.Count - 1); break;
+            case Key.Up when alt: MoveSelectedBy(-1); break;
+            case Key.Down when alt: MoveSelectedBy(1); break;
+            case Key.PageUp when alt: MoveSelectedBy(-8); break;
+            case Key.PageDown when alt: MoveSelectedBy(8); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void ShowInStationList(StationItem station, bool edit)
+    {
+        MainTabs.SelectedIndex = 1;
+        StationGrid.SelectedItem = station;
+        StationGrid.ScrollIntoView(station);
+        if (edit) { BeginEdit(station); }
+    }
+
+    private void BeginEdit(StationItem? item)
+    {
+        if (item is null || item == _editing) { return; }
+        EndEdit(true);
+        _editing = item;
+        _editBackup = (item.Name, item.Url);
+        item.IsEditing = true;
+        StationGrid.SelectedItem = item;
+        StationGrid.ScrollIntoView(item);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (StationGrid.ContainerFromItem(item)?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(b => b.IsVisible) is { } box)
+            {
+                box.Focus();
+                box.SelectAll();
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void EndEdit(bool commit)
+    {
+        if (_editing is not { } item) { return; }
+        _editing = null;
+        if (commit)
+        {
+            item.Name = item.Name.Trim();
+            item.Url = item.Url.Trim();
+            if (item.Name != _editBackup.Name || item.Url != _editBackup.Url) { _stationsChanged = true; }
+        }
+        else
+        {
+            item.Name = _editBackup.Name;
+            item.Url = _editBackup.Url;
+        }
+        item.IsEditing = false;
+        UpdateStationsStatus();
+    }
+
+    /// <summary>Leere Zeile an der Auswahl einfügen; eine leere Zeile weiter unten entfällt dafür (wie in der Windows-Fassung).</summary>
+    private void InsertRow()
+    {
+        EndEdit(true);
+        var at = Math.Max(0, StationGrid.SelectedIndex);
+        var item = new StationItem(0, string.Empty, string.Empty);
+        _rows.Insert(at, item);
+        for (var i = _rows.Count - 1; i > at; i--)
+        {
+            if (_rows[i].IsEmpty && _rows.Count > StationStore.MaxStations)
+            {
+                _rows.RemoveAt(i);
+                break;
+            }
+        }
+        RowsChanged(item);
+        BeginEdit(item);
+    }
+
+    private async Task DeleteRowAsync()
+    {
+        EndEdit(true);
+        if (StationGrid.SelectedItem is not StationItem item) { return; }
+        if (!item.IsEmpty)
+        {
+            var name = item.Name.Length > 0 ? StationNames.Long(item.Name) : $"row {item.Number}";
+            if (!await ConfirmDialog.AskAsync(this, $"Delete {name}?", "Are you sure you want to delete this entry?")) { return; }
+        }
+        var index = _rows.IndexOf(item);
+        _rows.RemoveAt(index);
+        if (_rows.Count < StationStore.MaxStations) { _rows.Add(new StationItem(0, string.Empty, string.Empty)); }
+        RowsChanged(_rows[Math.Min(index, _rows.Count - 1)]);
+    }
+
+    private void MoveSelectedBy(int offset)
+    {
+        if (StationGrid.SelectedItem is StationItem item) { MoveSelectedTo(_rows.IndexOf(item) + offset); }
+    }
+
+    private void MoveSelectedTo(int target)
+    {
+        EndEdit(true);
+        if (StationGrid.SelectedItem is not StationItem item) { return; }
+        var from = _rows.IndexOf(item);
+        target = Math.Clamp(target, 0, _rows.Count - 1);
+        if (from == target) { return; }
+        _rows.Move(from, target);
+        RowsChanged(item);
+    }
+
+    /// <summary>Nach Einfügen, Löschen oder Verschieben: neu nummerieren, Auswahl halten, Knöpfe beim Wechsel zum Player neu belegen.</summary>
+    private void RowsChanged(StationItem select)
+    {
+        for (var i = 0; i < _rows.Count; i++) { _rows[i].Number = i + 1; }
+        _stationsChanged = true;
+        StationGrid.SelectedItem = select;
+        StationGrid.ScrollIntoView(select);
+        UpdateStationsStatus();
+        Dispatcher.UIThread.Post(FocusSelectedRow, DispatcherPriority.Background);
+    }
+
+    private void FocusSelectedRow()
+    {
+        if (_editing is null && StationGrid.SelectedItem is { } item) { StationGrid.ContainerFromItem(item)?.Focus(); }
+    }
+
+    private void UpdateStationsStatus()
+    {
+        if (MainTabs.SelectedIndex == 1) { StatusText.Text = $"{_rows.Count(r => !r.IsEmpty)} entries"; }
+    }
+
+    [GeneratedRegex(@"(\d+)Hz")]
+    private static partial Regex HzRegex();
+
+    [GeneratedRegex(@"(\d+)bit")]
+    private static partial Regex BitRegex();
 }
