@@ -107,7 +107,12 @@ internal sealed class Player : IDisposable
         if (!IsWebUrl(url)) { return "Ungültige Adresse – nur http und https."; }
 
         Log.Write("Öffne " + url);
-        var handle = await Task.Run(() => Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, null, IntPtr.Zero));
+        // BASS_ErrorGetCode gilt je Thread: im selben Thread abfragen, in dem der Stream geöffnet wurde
+        var (handle, createError) = await Task.Run(() =>
+        {
+            var h = Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, null, IntPtr.Zero);
+            return (h, h == 0 ? Bass.BASS_ErrorGetCode() : BASSError.BASS_OK);
+        });
         if (request != _request) // während des Öffnens überholt
         {
             if (handle != 0) { Bass.BASS_StreamFree(handle); }
@@ -115,9 +120,8 @@ internal sealed class Player : IDisposable
         }
         if (handle == 0)
         {
-            var error = Bass.BASS_ErrorGetCode();
-            Log.Write("BASS_StreamCreateURL: " + error);
-            return Describe(error);
+            Log.Write("BASS_StreamCreateURL: " + createError);
+            return Describe(createError);
         }
 
         _stream = handle;
