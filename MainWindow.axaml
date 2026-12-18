@@ -12,6 +12,27 @@
 
   <Window.Styles>
     <!-- Reiter: klein wie in der Windows-Fassung statt der großen Fluent-Überschriften -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="#0066CC" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#004C99" />
+      <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector="Button.link:pressed">
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="Grid.info > TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
     <Style Selector="TabItem">
       <Setter Property="FontSize" Value="13.5" />
       <Setter Property="MinHeight" Value="0" />
@@ -436,6 +457,49 @@
             </StackPanel>
           </Border>
         </StackPanel>
+      </TabItem>
+
+      <!-- ==== Info (nur Symbol, wie in der Windows-Fassung) ==== -->
+      <TabItem ToolTip.Tip="Information (F11)">
+        <TabItem.Header>
+          <Image Source="/Assets/18_info.png" Width="16" Height="16" />
+        </TabItem.Header>
+        <Border Background="White" BorderBrush="#D0D0D0" BorderThickness="1" Margin="2,4,2,2" Padding="8,4">
+          <StackPanel Spacing="1">
+            <TextBlock Text="The program is distributed under the terms of the" />
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="link" Content="General Public License version 3 or later" Click="GplLink_Click"
+                      ToolTip.Tip="https://www.gnu.org/licenses/gpl-3.0.html" />
+              <TextBlock Text="." />
+            </StackPanel>
+            <TextBlock Text="Developing high quality applications takes a lot of time." Margin="0,5,0,0" />
+            <TextBlock Text="You can show your appreciation by making a donation." />
+            <Grid Classes="info" ColumnDefinitions="128,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="1" Margin="0,3,0,0">
+              <Button Classes="link" Content="Donate with PayPal:" Click="DonateLink_Click" VerticalAlignment="Top" Margin="0,4,0,0"
+                      ToolTip.Tip="https://www.paypal.com/donate" />
+              <Button Grid.Column="1" Classes="link" Click="DonateLink_Click" ToolTip.Tip="https://www.paypal.com/donate">
+                <Image Source="/Assets/donate.png" Width="100" Height="47" />
+              </Button>
+              <TextBlock Grid.Row="1" Text="Project Website:" />
+              <Button Grid.Row="1" Grid.Column="1" Classes="link" Content="www.netradio.info/app" Click="HomepageLink_Click" />
+              <TextBlock Grid.Row="2" Text="Open Source:" />
+              <Button Grid.Row="2" Grid.Column="1" Classes="link" Content="github.com/ophthalmos/NetRadio" Click="GitHubLink_Click" />
+              <TextBlock Grid.Row="3" Text="Author/Copyright:" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Text="Wilhelm Happe, Kiel, Germany" />
+            </Grid>
+            <Separator Margin="0,3" />
+            <TextBlock Text="Acknowledgments" FontWeight="SemiBold" />
+            <TextBlock Text="NetRadio uses an external library for streaming and audio:" />
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="libbass.so © Un4seen Dev. Ltd.," VerticalAlignment="Center" />
+              <Button Classes="link" Content="www.un4seen.com" Click="Un4seenLink_Click" />
+              <TextBlock x:Name="BassVersionText" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Classes="link" Content="BASS is free for non-commercial use." Click="BassLicenseLink_Click" />
+            <Separator Margin="0,3" />
+            <TextBlock x:Name="AppVersionText" />
+          </StackPanel>
+        </Border>
       </TabItem>
 
       <!-- ==== Spektrum (nur Symbol, wie in der Windows-Fassung) ==== -->

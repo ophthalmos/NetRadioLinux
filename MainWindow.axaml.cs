@@ -22,7 +22,7 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
-    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, SpectrumTab = 4, MiniPlayerTab = 5;
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, InfoTab = 4, SpectrumTab = 5, MiniPlayerTab = 6;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
@@ -151,6 +151,10 @@ public partial class MainWindow : Window
                 UpdateHistoryStatus();
                 Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
                 break;
+            case InfoTab:
+                SizeToContent = SizeToContent.Manual;
+                ShowVersions();
+                break;
             case SpectrumTab:
                 SizeToContent = SizeToContent.Manual;
                 StatusText.Text = _miniSong; // Titel in der Statuszeile, wie in der Windows-Fassung
@@ -208,7 +212,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Funktionstasten der Reiter wie in der Windows-Fassung: F4 Player, F2 Stations (dort: Zeile bearbeiten),
-    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings, F12 Spektrum (dort: zurück zum Player).</summary>
+    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings, F11 Info und F12 Spektrum (dort jeweils: zurück zum Player).</summary>
     private bool HandleTabKey(Key key)
     {
         switch (key)
@@ -220,6 +224,7 @@ public partial class MainWindow : Window
                 else { SortHistoryNormal(); }
                 return true;
             case Key.F8 when MainTabs.SelectedIndex != SettingsTab: MainTabs.SelectedIndex = SettingsTab; return true;
+            case Key.F11: MainTabs.SelectedIndex = MainTabs.SelectedIndex == InfoTab ? PlayerTab : InfoTab; return true;
             case Key.F12: MainTabs.SelectedIndex = MainTabs.SelectedIndex == SpectrumTab ? PlayerTab : SpectrumTab; return true;
             default: return false;
         }
@@ -601,6 +606,33 @@ public partial class MainWindow : Window
             await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(Path.GetDirectoryName(path)!));
         }
     }
+
+    // ==== Info ====
+
+    private void ShowVersions()
+    {
+        AppVersionText.Text = "Current version: " + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
+        var bass = Player.BassVersion;
+        BassVersionText.Text = bass is null ? string.Empty : $"(v{bass})";
+    }
+
+    private async void OpenLink(string url)
+    {
+        try { await Launcher.LaunchUriAsync(new Uri(url)); }
+        catch (Exception ex) { Log.Write($"Link {url}: {ex.Message}"); }
+    }
+
+    private void GplLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.gnu.org/licenses/gpl-3.0.html");
+
+    private void DonateLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.paypal.com/donate/?hosted_button_id=3HRQZCUW37BQ6");
+
+    private void HomepageLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.netradio.info/app/");
+
+    private void GitHubLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://github.com/ophthalmos/NetRadio");
+
+    private void Un4seenLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.un4seen.com/");
+
+    private void BassLicenseLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.un4seen.com/bass.html#license");
 
     // ==== Spektrum ====
 

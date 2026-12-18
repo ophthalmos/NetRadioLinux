@@ -134,6 +134,16 @@ internal sealed class Player : IDisposable
         }
     }
 
+    /// <summary>Version der geladenen BASS-Bibliothek (z. B. „2.4.18.3“) oder null, wenn libbass.so fehlt.</summary>
+    public static string? BassVersion
+    {
+        get
+        {
+            try { return Bass.BASS_GetVersion(4).ToString(); }
+            catch (DllNotFoundException) { return null; }
+        }
+    }
+
     /// <summary>Initialisiert BASS und lädt die vorhandenen Plugins. Liefert null oder einen Fehlertext.</summary>
     public string? Init(string? deviceName = null)
     {
