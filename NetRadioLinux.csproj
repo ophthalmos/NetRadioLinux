@@ -24,6 +24,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- D-Bus für MPRIS; dieselbe Version, die Avalonia.FreeDesktop ohnehin mitbringt -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
   </ItemGroup>
 
   <!-- Gemeinsam mit der Windows-Fassung (..\NetRadio): verknüpft, nicht kopiert. Änderungen dort wirken in beiden Fassungen. -->

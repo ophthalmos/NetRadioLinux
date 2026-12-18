@@ -46,6 +46,8 @@ public partial class MainWindow : Window
     private int _shownSeconds = -1;
     private DateTime? _pausedSince;
     private string? _initError;
+    private Mpris? _mpris;                    // Mediensteuerung des Desktops (nur unter Linux mit Sitzungsbus)
+    private bool _closing;
     private bool _stationsChanged;
     private TextBlock? _displayLine;          // Anzeigezeile unter dem Rechtsklick (Copy to Clipboard)
     private StationItem? _editing;
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
             _ = PlayStationAsync(_rows[number - 1]);
         }
         if (Opacity == 0) { Dispatcher.UIThread.Post(ShowMiniPlayer, DispatcherPriority.Background); }
+        _ = StartMprisAsync();
         // Update-Prüfung je nach Einstellung (voreingestellt wöchentlich), etwas nach dem Start, damit sie Start und Autoplay
         // nicht verzögert
         if (_settings.UpdateInterval is { } interval && DateTime.UtcNow - _settings.LastUpdateCheck > interval)
@@ -121,6 +124,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
+        _closing = true;
         EndEdit(true);
         if (_stationsChanged) { StationStore.Save(_rows); }
         AutosaveHistory();
@@ -132,6 +136,8 @@ public partial class MainWindow : Window
         _player.TagsChanged -= Player_TagsChanged;
         _player.ConnectionLost -= Player_ConnectionLost;
         _player.RecordingEnded -= Player_RecordingEnded;
+        _mpris?.Dispose();
+        _mpris = null;
         _player.Dispose();
         if (_mini is not null)
         {
@@ -480,6 +486,7 @@ public partial class MainWindow : Window
         _current = station;
         foreach (var row in _rows) { row.IsActive = row == station; }
         _mini?.SetCurrent(station is { IsValid: true } ? station : null);
+        UpdateMpris();
     }
 
     /// <summary>Zeigt den Titel und trägt ihn ins Protokoll ein – wie in der Windows-Fassung auch den Titel beim Verbinden.
@@ -491,6 +498,7 @@ public partial class MainWindow : Window
         var text = _player.TagsFound || stationNameOnly ? tags.ToString() : "-";
         TitleText.Text = text;
         SetMiniSong(text == "-" ? _current?.LongName ?? "NetRadio" : text);
+        UpdateMpris();
         if (text == _lastTagText) { return; }
         _lastTagText = text;
         if (_player.IsRecording && _settings.AutoStopRecording && _player.TagsFound && !stationNameOnly) { FinishRecording(); }
@@ -522,6 +530,7 @@ public partial class MainWindow : Window
         PauseImage.IsVisible = playing;
         PlayPauseButton.Classes.Set("paused", _player.IsPaused);
         _mini?.SetPlayState(playing, _player.IsPaused);
+        UpdateMpris();
         var recording = _player.IsRecording;
         RecordButton.IsEnabled = recording || (_initError is null && _player.HasStream);
         RecordButton.Classes.Set("recording", recording);
@@ -537,6 +546,7 @@ public partial class MainWindow : Window
         VolumeText.Text = value.ToString(CultureInfo.InvariantCulture);
         _player.Volume = value / 100f;
         _mini?.SetVolume(value);
+        UpdateMpris();
     }
 
     private void SetVolumeFromPointer(PointerEventArgs e)
@@ -550,6 +560,60 @@ public partial class MainWindow : Window
         StationButtons.ItemsSource = _rows.Take(StationStore.MaxStations).ToList();
         _mini?.SetStations(MiniStations(), _current);
         SetCurrent(_current);
+    }
+
+    // ==== Mediensteuerung des Desktops (MPRIS) ====
+
+    private async Task StartMprisAsync()
+    {
+        var mpris = await Mpris.StartAsync();
+        if (mpris is null) { return; }
+        if (_closing) // Programm wurde inzwischen beendet
+        {
+            mpris.Dispose();
+            return;
+        }
+        mpris.PlayRequested += () =>
+        {
+            if (_player.IsPaused) { PlayPause(); }
+            else if (!_player.IsPlaying) { Reload(); }
+        };
+        mpris.PauseRequested += () => { if (_player.IsPlaying) { PlayPause(); } };
+        mpris.PlayPauseRequested += PlayPause;
+        mpris.StopRequested += StopStream;
+        mpris.NextRequested += () => StepStation(1);
+        mpris.PreviousRequested += () => StepStation(-1);
+        mpris.VolumeRequested += volume => SetVolume((int)Math.Round(volume * 100));
+        mpris.RaiseRequested += () =>
+        {
+            if (_mini?.IsVisible == true) { _mini.Activate(); }
+            else { ShowMainWindow(MainTabs.SelectedIndex); }
+        };
+        mpris.QuitRequested += Close;
+        _mpris = mpris;
+        UpdateMpris();
+    }
+
+    /// <summary>Stand an die Mediensteuerung melden (Wiedergabe, Sender, Titel, Lautstärke, Senderwechsel möglich).</summary>
+    private void UpdateMpris()
+    {
+        if (_mpris is null) { return; }
+        var valid = _rows.Take(StationStore.MaxStations).Count(r => r.IsValid);
+        var station = _current is { IsValid: true } ? _current : null;
+        var status = _player.IsPlaying ? "Playing" : _player.IsPaused ? "Paused" : "Stopped";
+        var title = TitleText.Text is { Length: > 0 } text && text != "-" ? text : null;
+        _mpris.Update(new Mpris.State(status, station?.LongName, station is null ? null : title, station?.Url, _settings.Volume / 100.0,
+            _initError is null && valid > 0, valid > 1, valid > 1));
+    }
+
+    /// <summary>Nächster oder vorheriger belegter Senderknopf, am Ende wieder von vorn (Medientasten, wie in der Windows-Fassung).</summary>
+    private void StepStation(int direction)
+    {
+        var stations = _rows.Take(StationStore.MaxStations).Where(r => r.IsValid).ToList();
+        if (stations.Count == 0) { return; }
+        var index = _current is null ? -1 : stations.IndexOf(_current);
+        index = index < 0 ? (direction > 0 ? 0 : stations.Count - 1) : (index + direction + stations.Count) % stations.Count;
+        _ = PlayStationAsync(stations[index]);
     }
 
     // ==== Player-Tab: Aufnahme ====
