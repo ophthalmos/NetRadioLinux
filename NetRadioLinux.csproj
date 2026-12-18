@@ -51,6 +51,7 @@
     <AvaloniaResource Include="..\NetRadio\img\18_close.png" Link="Assets\18_close.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_launch.png" Link="Assets\18_launch.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_graphic.png" Link="Assets\18_graphic.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_help.png" Link="Assets\18_help.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_info.png" Link="Assets\18_info.png" />
     <AvaloniaResource Include="..\NetRadio\img\donate.png" Link="Assets\donate.png" />
   </ItemGroup>

@@ -30,6 +30,16 @@
     <Style Selector="Button.link:pressed">
       <Setter Property="RenderTransform" Value="none" />
     </Style>
+    <Style Selector="Grid.help">
+      <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
+    <Style Selector="Grid.help > TextBlock">
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="TextBlock.helphead">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
     <Style Selector="Grid.info > TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -457,6 +467,49 @@
             </StackPanel>
           </Border>
         </StackPanel>
+      </TabItem>
+
+      <!-- ==== Help (nur Symbol, wie in der Windows-Fassung) ==== -->
+      <TabItem ToolTip.Tip="Help (F9)">
+        <TabItem.Header>
+          <Image Source="/Assets/18_help.png" Width="16" Height="16" />
+        </TabItem.Header>
+        <Border Background="White" BorderBrush="#D0D0D0" BorderThickness="1" Margin="2,4,2,2" Padding="8,6">
+          <StackPanel Spacing="1">
+            <Border Background="Gainsboro" Padding="4,3" Margin="0,0,0,4">
+              <Grid ColumnDefinitions="206,*">
+                <TextBlock Text="Action" FontWeight="Bold" />
+                <TextBlock Grid.Column="1" Text="Shortcut" FontWeight="Bold" />
+              </Grid>
+            </Border>
+            <TextBlock Classes="helphead" Text="Player shortcuts" />
+            <Grid Classes="help" ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+              <TextBlock Grid.Row="0" Text="Play/Pause" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="Space" />
+              <TextBlock Grid.Row="1" Text="Change volume" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="+/-" />
+              <TextBlock Grid.Row="2" Text="Select station" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="1-9" />
+              <TextBlock Grid.Row="3" Text="Reset connection" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Text="Backspace" />
+              <TextBlock Grid.Row="4" Text="Record stream" />
+              <TextBlock Grid.Row="4" Grid.Column="1" Text="Insert" />
+              <TextBlock Grid.Row="5" Text="Edit button text" />
+              <TextBlock Grid.Row="5" Grid.Column="1" Text="F2" />
+            </Grid>
+            <TextBlock Classes="helphead" Text="Stations shortcuts" Margin="4,6,0,0" />
+            <Grid Classes="help" ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto">
+              <TextBlock Grid.Row="0" Text="Current row to position n" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="Alt and 1-9" />
+              <TextBlock Grid.Row="1" Text="Move row up/down" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="Alt and Up/Down" />
+              <TextBlock Grid.Row="2" Text="Move row far up/down" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="Alt and PgUp/PgDn" />
+            </Grid>
+            <TextBlock Text="Use the Esc key to switch between main and miniplayer." Margin="4,8,0,0" />
+            <TextBlock Text="Esc + Shift terminates." Margin="4,0,0,0" />
+          </StackPanel>
+        </Border>
       </TabItem>
 
       <!-- ==== Info (nur Symbol, wie in der Windows-Fassung) ==== -->

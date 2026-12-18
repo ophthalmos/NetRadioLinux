@@ -22,7 +22,7 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
-    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, InfoTab = 4, SpectrumTab = 5, MiniPlayerTab = 6;
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, HelpTab = 4, InfoTab = 5, SpectrumTab = 6, MiniPlayerTab = 7;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
@@ -151,6 +151,9 @@ public partial class MainWindow : Window
                 UpdateHistoryStatus();
                 Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
                 break;
+            case HelpTab:
+                SizeToContent = SizeToContent.Manual;
+                break;
             case InfoTab:
                 SizeToContent = SizeToContent.Manual;
                 ShowVersions();
@@ -212,18 +215,20 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Funktionstasten der Reiter wie in der Windows-Fassung: F4 Player, F2 Stations (dort: Zeile bearbeiten),
-    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings, F11 Info und F12 Spektrum (dort jeweils: zurück zum Player).</summary>
+    /// F5 History (dort: wieder nach Zeit sortieren), F8 Settings, F9 Help, F11 Info und F12 Spektrum (dort jeweils: zurück zum Player).</summary>
     private bool HandleTabKey(Key key)
     {
         switch (key)
         {
             case Key.F4 when MainTabs.SelectedIndex != PlayerTab: MainTabs.SelectedIndex = PlayerTab; return true;
+            case Key.F2 when MainTabs.SelectedIndex == PlayerTab && _current is not null: ShowInStationList(_current, edit: true); return true; // wie in Windows: Knopftext bearbeiten
             case Key.F2 when MainTabs.SelectedIndex != StationsTab: MainTabs.SelectedIndex = StationsTab; return true;
             case Key.F5:
                 if (MainTabs.SelectedIndex != HistoryTab) { MainTabs.SelectedIndex = HistoryTab; }
                 else { SortHistoryNormal(); }
                 return true;
             case Key.F8 when MainTabs.SelectedIndex != SettingsTab: MainTabs.SelectedIndex = SettingsTab; return true;
+            case Key.F9: MainTabs.SelectedIndex = MainTabs.SelectedIndex == HelpTab ? PlayerTab : HelpTab; return true;
             case Key.F11: MainTabs.SelectedIndex = MainTabs.SelectedIndex == InfoTab ? PlayerTab : InfoTab; return true;
             case Key.F12: MainTabs.SelectedIndex = MainTabs.SelectedIndex == SpectrumTab ? PlayerTab : SpectrumTab; return true;
             default: return false;
@@ -859,7 +864,7 @@ public partial class MainWindow : Window
 
     private void ShowInStationList(StationItem station, bool edit)
     {
-        MainTabs.SelectedIndex = 1;
+        MainTabs.SelectedIndex = StationsTab;
         StationGrid.SelectedItem = station;
         StationGrid.ScrollIntoView(station);
         if (edit) { BeginEdit(station); }
