@@ -43,6 +43,13 @@
     <AvaloniaResource Include="..\NetRadio\img\mic_white.png" Link="Assets\mic_white.png" />
     <AvaloniaResource Include="..\NetRadio\img\stop_white.png" Link="Assets\stop_white.png" />
     <AvaloniaResource Include="..\NetRadio\img\volume.png" Link="Assets\volume.png" />
+    <AvaloniaResource Include="..\NetRadio\img\pinout.png" Link="Assets\pinout.png" />
+    <AvaloniaResource Include="..\NetRadio\img\pinpush.png" Link="Assets\pinpush.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_restore1.png" Link="Assets\18_restore1.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_restore2.png" Link="Assets\18_restore2.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_restore3.png" Link="Assets\18_restore3.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_close.png" Link="Assets\18_close.png" />
+    <AvaloniaResource Include="..\NetRadio\img\18_launch.png" Link="Assets\18_launch.png" />
   </ItemGroup>
 
   <!-- BASS für Linux (x86_64) von un4seen.com: libbass.so und Plugins wie libbass_aac.so, landen neben dem Programm -->

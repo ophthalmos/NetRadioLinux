@@ -1,0 +1,127 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:NetRadioLinux"
+        x:Class="NetRadioLinux.MiniPlayerWindow"
+        Title="NetRadio"
+        Icon="/Assets/NetRadio.ico"
+        WindowDecorations="None" CanResize="False" CanMaximize="False"
+        SizeToContent="Height" Width="292"
+        FontSize="13"
+        Activated="Window_Activated" Deactivated="Window_Deactivated"
+        Closing="Window_Closing"
+        PointerWheelChanged="Window_PointerWheelChanged">
+
+  <Window.Styles>
+    <!-- Titelzeile: Verlauf wie in der Windows-Fassung, blasser, wenn das Fenster nicht aktiv ist -->
+    <Style Selector="Border#TitleBar">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="GhostWhite" Offset="0" />
+          <GradientStop Color="WhiteSmoke" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+    <Style Selector="Border#TitleBar.active">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="AliceBlue" Offset="0" />
+          <GradientStop Color="LightSteelBlue" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+    <Style Selector="Button#RestoreButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="26" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button#RestoreButton:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#RestoreButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- kleine Bedienknöpfe -->
+    <Style Selector=":is(Button).ctrl">
+      <Setter Property="Width" Value="27" />
+      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="Height" Value="27" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="ProgressBar#VolumeBar">
+      <Setter Property="Foreground" Value="#99B4D1" />
+      <Setter Property="Background" Value="#E6E6E6" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="MinHeight" Value="8" />
+      <Setter Property="Height" Value="8" />
+    </Style>
+  </Window.Styles>
+
+  <Border BorderBrush="#7A7A7A" BorderThickness="1">
+    <DockPanel>
+
+      <!-- Titelzeile: Titel, Wiederherstellen-Knopf; zum Verschieben ziehen, Doppelklick zeigt das Hauptfenster -->
+      <Border x:Name="TitleBar" DockPanel.Dock="Top" Height="25"
+              PointerPressed="Drag_PointerPressed" DoubleTapped="TitleBar_DoubleTapped">
+        <Border.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Google Songtitle" Click="GoogleMenuItem_Click" />
+            <MenuItem Header="Copy to Clipboard" Click="CopyMenuItem_Click" />
+            <Separator />
+            <MenuItem Header="Close" Click="CloseMenuItem_Click" />
+            <MenuItem Header="Exit" Click="ExitMenuItem_Click" />
+          </ContextMenu>
+        </Border.ContextMenu>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="SongText" Text="NetRadio" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" Margin="7,0,4,0" />
+          <Button x:Name="RestoreButton" Grid.Column="1" ToolTip.Tip="Main Window (Esc)" Click="RestoreButton_Click"
+                  PointerEntered="RestoreButton_PointerEntered" PointerExited="RestoreButton_PointerExited">
+            <Image x:Name="RestoreImage" Source="/Assets/18_restore3.png" Width="18" Height="18" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- Bedienfeld -->
+      <Border Background="White" Padding="6,5,6,6" PointerPressed="Drag_PointerPressed">
+        <StackPanel Spacing="5">
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="2">
+            <Button x:Name="PlayPauseButton" Classes="ctrl" ToolTip.Tip="Play/Pause (Space)" Click="PlayPauseButton_Click">
+              <Panel>
+                <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
+                <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
+              </Panel>
+            </Button>
+            <Button Grid.Column="1" Classes="ctrl" ToolTip.Tip="Reload (Backspace)" Click="ReloadButton_Click">
+              <Image Source="/Assets/replay_white.png" Width="16" Height="16" />
+            </Button>
+            <ComboBox x:Name="StationCombo" Grid.Column="2" HorizontalAlignment="Stretch" Margin="3,0" MinHeight="27"
+                      ToolTip.Tip="List (F2)" SelectionChanged="StationCombo_SelectionChanged">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="local:StationItem">
+                  <TextBlock Text="{Binding LongName}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button x:Name="PinButton" Grid.Column="3" Classes="ctrl" ToolTip.Tip="Always on Top (Pos1)" Click="PinButton_Click">
+              <Panel>
+                <Image x:Name="PinOutImage" Source="/Assets/pinout.png" Width="16" Height="16" />
+                <Image x:Name="PinPushImage" Source="/Assets/pinpush.png" Width="16" Height="16" IsVisible="False" />
+              </Panel>
+            </Button>
+          </Grid>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="3" Height="8">
+            <local:MiniLevelMeter x:Name="Level" ToolTip.Tip="Level" />
+            <ProgressBar x:Name="VolumeBar" Grid.Column="1" Minimum="0" Maximum="100" Value="80" ToolTip.Tip="Volume (+/–)"
+                         PointerPressed="VolumeBar_PointerPressed" PointerMoved="VolumeBar_PointerMoved"
+                         PointerReleased="VolumeBar_PointerReleased" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+    </DockPanel>
+  </Border>
+</Window>

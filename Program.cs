@@ -14,6 +14,9 @@ internal static class Program
     /// <summary>Sender, der gleich nach dem Start spielen soll (Aufruf mit <c>--play Nummer</c>), sonst null.</summary>
     public static int? StartStation { get; private set; }
 
+    /// <summary>Start im MiniPlayer (Aufruf mit <c>-m</c> oder <c>--mini</c>, wie <c>/m</c> der Windows-Fassung).</summary>
+    public static bool StartMini { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -21,6 +24,7 @@ internal static class Program
         NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, ResolveNativeLibrary);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("UNHANDLED: " + e.ExceptionObject);
         StartStation = ParseStartStation(args);
+        StartMini = Array.Exists(args, a => a is "-m" or "--mini");
         Log.Start();
         // Beim Abmelden oder Herunterfahren beendet Linux Programme mit SIGTERM. Statt sofort zu enden, das Hauptfenster
         // schließen, damit Senderliste, Einstellungen und Titelprotokoll wie beim normalen Beenden gespeichert werden.

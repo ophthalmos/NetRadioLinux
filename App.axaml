@@ -4,5 +4,39 @@
              RequestedThemeVariant="Light">
   <Application.Styles>
     <FluentTheme DensityStyle="Compact" />
+
+    <!-- Bedienknöpfe: dunkelgrau mit weißen Symbolen (SystemColors.ControlDark, Rahmen schwarz) -->
+    <Style Selector=":is(Button).ctrl">
+      <Setter Property="Background" Value="#A0A0A0" />
+      <Setter Property="BorderBrush" Value="Black" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="MinHeight" Value="29" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Gray" />
+      <Setter Property="BorderBrush" Value="Black" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="DimGray" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#C4C4C4" />
+      <Setter Property="BorderBrush" Value="#8A8A8A" />
+    </Style>
+    <Style Selector=":is(Button).ctrl:disabled Image">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Button.ctrl.paused, Button.ctrl.recording, Button.ctrl.pinned">
+      <Setter Property="Background" Value="Maroon" />
+    </Style>
+    <Style Selector="Button.ctrl.paused:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ctrl.recording:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ctrl.pinned:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#A02020" />
+    </Style>
   </Application.Styles>
 </Application>

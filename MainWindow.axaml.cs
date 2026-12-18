@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -21,7 +22,7 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
     private const string ReadyText = "Ready";
-    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3;
+    private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, MiniPlayerTab = 4;
 
     private readonly Player _player = new();
     private readonly ObservableCollection<StationItem> _rows = [];
@@ -45,10 +46,14 @@ public partial class MainWindow : Window
     private TimeSpan _totalPlayed;            // Spielzeit der Sitzung ohne den laufenden Sender
     private int _previousTab;
     private string? _recordedFile;            // zuletzt beendete Aufnahme; steht anklickbar in der URL-Zeile
+    private MiniPlayerWindow? _mini;
+    private string _miniSong = "NetRadio";     // Titelzeile des MiniPlayers (wie labelD2 der Windows-Fassung)
 
     public MainWindow()
     {
         InitializeComponent();
+        _settings = AppSettings.Load();
+        if (Program.StartMini || _settings.StartMode == 1) { Opacity = 0; } // Start im MiniPlayer: Hauptfenster nicht aufblitzen lassen
         _levelTimer.Tick += LevelTimer_Tick;
         // Tastenkürzel vor den Steuerelementen auswerten: Die Leertaste soll Play/Pause schalten, nicht den fokussierten Knopf
         // auslösen. Ein Tunnel-Handler lässt sich in XAML nicht eintragen.
@@ -59,7 +64,6 @@ public partial class MainWindow : Window
 
     private void Window_Opened(object? sender, EventArgs e)
     {
-        _settings = AppSettings.Load();
         foreach (var item in StationStore.Load()) { _rows.Add(item); }
         StationGrid.ItemsSource = _rows;
         RefreshStationButtons();
@@ -88,6 +92,7 @@ public partial class MainWindow : Window
         {
             _ = PlayStationAsync(_rows[number - 1]);
         }
+        if (Opacity == 0) { Dispatcher.UIThread.Post(ShowMiniPlayer, DispatcherPriority.Background); }
     }
 
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
@@ -95,12 +100,18 @@ public partial class MainWindow : Window
         EndEdit(true);
         if (_stationsChanged) { StationStore.Save(_rows); }
         AutosaveHistory();
+        if (_mini?.IsVisible == true) { SaveMiniPosition(); } // Ende aus dem MiniPlayer heraus
         _settings.Save();
         _levelTimer.Stop();
         _player.TagsChanged -= Player_TagsChanged;
         _player.ConnectionLost -= Player_ConnectionLost;
         _player.RecordingEnded -= Player_RecordingEnded;
         _player.Dispose();
+        if (_mini is not null)
+        {
+            _mini.AllowClose = true;
+            _mini.Close();
+        }
         Log.Write("Ende");
     }
 
@@ -135,6 +146,13 @@ public partial class MainWindow : Window
                 UpdateHistoryStatus();
                 Dispatcher.UIThread.Post(() => HistoryList.Focus(), DispatcherPriority.Background);
                 break;
+            case MiniPlayerTab: // Reiter wie ein Knopf: zum MiniPlayer wechseln (wie in der Windows-Fassung)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    MainTabs.SelectedIndex = PlayerTab;
+                    ShowMiniPlayer();
+                });
+                break;
             case SettingsTab:
                 SizeToContent = SizeToContent.Manual;
                 FillAutoplayCombo(); // Sendernamen können sich in der Senderliste geändert haben
@@ -165,6 +183,15 @@ public partial class MainWindow : Window
             return;
         }
         if (FocusManager?.GetFocusedElement() is TextBox) { return; } // Eingaben in der Senderliste nicht abfangen
+        if (e.Key == Key.Escape && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            // Esc wie in der Windows-Fassung: zurück zum Player-Tab, dort zum MiniPlayer; Umschalt+Esc beendet
+            if (MainTabs.SelectedIndex != PlayerTab) { MainTabs.SelectedIndex = PlayerTab; }
+            else if (e.KeyModifiers == KeyModifiers.Shift) { Close(); }
+            else { ShowMiniPlayer(); }
+            e.Handled = true;
+            return;
+        }
         if (MainTabs.SelectedIndex == PlayerTab) { HandlePlayerKey(e); }
         else if (MainTabs.SelectedIndex == StationsTab && StationGrid.IsKeyboardFocusWithin) { HandleStationsKey(e); }
     }
@@ -289,7 +316,7 @@ public partial class MainWindow : Window
         _playTime.Reset();
         _pausedSince = null;
         _lastTagText = null;
-        Level.Clear();
+        ClearLevels();
         StationText.Text = station.LongName;
         TitleText.Text = "-";
         ShowUrlLine(station.Url);
@@ -299,6 +326,7 @@ public partial class MainWindow : Window
             return;
         }
         InfoText.Text = "⌛ Connecting...";
+        SetMiniSong(InfoText.Text);
         UpdatePlayButton();
 
         var error = await _player.PlayAsync(station.Url);
@@ -306,6 +334,7 @@ public partial class MainWindow : Window
         if (error is not null)
         {
             InfoText.Text = error;
+            SetMiniSong(error);
             UpdatePlayButton();
             return;
         }
@@ -327,7 +356,7 @@ public partial class MainWindow : Window
             {
                 _playTime.Stop();
                 _pausedSince = DateTime.UtcNow;
-                Level.Clear();
+                ClearLevels();
             }
         }
         else if (_player.IsPaused)
@@ -366,8 +395,9 @@ public partial class MainWindow : Window
         _levelTimer.Stop();
         _playTime.Stop();
         _pausedSince = null;
-        Level.Clear();
+        ClearLevels();
         TitleText.Text = "-";
+        SetMiniSong("NetRadio");
         UpdatePlayButton();
     }
 
@@ -382,6 +412,7 @@ public partial class MainWindow : Window
         {
             var (left, right) = _player.GetLevel();
             Level.SetLevels(left, right);
+            if (_mini?.IsVisible == true) { _mini.SetLevels(left, right); }
         }
         if ((int)_playTime.Elapsed.TotalSeconds != _shownSeconds) { UpdateInfoLine(); }
         if (_player.IsRecording)
@@ -395,6 +426,7 @@ public partial class MainWindow : Window
     {
         _current = station;
         foreach (var row in _rows) { row.IsActive = row == station; }
+        _mini?.SetCurrent(station is { IsValid: true } ? station : null);
     }
 
     /// <summary>Zeigt den Titel und trägt ihn ins Protokoll ein – wie in der Windows-Fassung auch den Titel beim Verbinden.
@@ -405,6 +437,7 @@ public partial class MainWindow : Window
         var stationNameOnly = tags.ShowsStationName;
         var text = _player.TagsFound || stationNameOnly ? tags.ToString() : "-";
         TitleText.Text = text;
+        SetMiniSong(text == "-" ? _current?.LongName ?? "NetRadio" : text);
         if (text == _lastTagText) { return; }
         _lastTagText = text;
         if (_player.IsRecording && _settings.AutoStopRecording && _player.TagsFound && !stationNameOnly) { FinishRecording(); }
@@ -435,6 +468,7 @@ public partial class MainWindow : Window
         PlayImage.IsVisible = !playing;
         PauseImage.IsVisible = playing;
         PlayPauseButton.Classes.Set("paused", _player.IsPaused);
+        _mini?.SetPlayState(playing, _player.IsPaused);
         var recording = _player.IsRecording;
         RecordButton.IsEnabled = recording || (_initError is null && _player.HasStream);
         RecordButton.Classes.Set("recording", recording);
@@ -449,6 +483,7 @@ public partial class MainWindow : Window
         VolumeBar.Value = value;
         VolumeText.Text = value.ToString(CultureInfo.InvariantCulture);
         _player.Volume = value / 100f;
+        _mini?.SetVolume(value);
     }
 
     private void SetVolumeFromPointer(PointerEventArgs e)
@@ -460,6 +495,7 @@ public partial class MainWindow : Window
     private void RefreshStationButtons()
     {
         StationButtons.ItemsSource = _rows.Take(StationStore.MaxStations).ToList();
+        _mini?.SetStations(MiniStations(), _current);
         SetCurrent(_current);
     }
 
@@ -552,6 +588,86 @@ public partial class MainWindow : Window
         }
     }
 
+    // ==== MiniPlayer ====
+
+    /// <summary>Hauptfenster verbergen und den MiniPlayer zeigen (Reiter „MiniPlayer“, Esc im Player-Tab, Startmodus).</summary>
+    private void ShowMiniPlayer()
+    {
+        EndEdit(true);
+        if (_mini is null)
+        {
+            _mini = new MiniPlayerWindow();
+            _mini.ShowMainRequested += () => ShowMainWindow(PlayerTab);
+            _mini.ExitRequested += Close;
+            _mini.PlayPauseRequested += PlayPause;
+            _mini.ReloadRequested += Reload;
+            _mini.StationSelected += station => { if (station != _current || !_player.HasStream) { _ = PlayStationAsync(station); } };
+            _mini.VolumeRequested += SetVolume;
+            _mini.FunctionKeyPressed += key => ShowMainWindow(key == Key.F5 ? HistoryTab : PlayerTab);
+        }
+        _mini.SetStations(MiniStations(), _current);
+        _mini.SetSong(_miniSong);
+        _mini.SetVolume(_settings.Volume);
+        _mini.SetPlayState(_player.IsPlaying, _player.IsPaused);
+        _mini.SetPinned(_settings.AlwaysOnTop); // wie in der Windows-Fassung: der Pin-Knopf gilt bis zum nächsten Wechsel
+        _mini.Position = MiniPosition();
+        Hide();
+        Opacity = 1;
+        _mini.Show();
+        _mini.Activate();
+        Log.Write("MiniPlayer");
+    }
+
+    /// <summary>MiniPlayer verbergen und das Hauptfenster mit dem gewünschten Reiter zeigen.</summary>
+    private void ShowMainWindow(int tab)
+    {
+        if (_mini?.IsVisible == true)
+        {
+            SaveMiniPosition();
+            _mini.Hide();
+        }
+        Opacity = 1;
+        Show();
+        Activate();
+        MainTabs.SelectedIndex = tab;
+    }
+
+    /// <summary>Gespeicherte Position, wenn sie noch auf einem Bildschirm liegt; sonst die Ecke des Hauptfensters.</summary>
+    private PixelPoint MiniPosition()
+    {
+        if (_settings.MiniPosX is int x && _settings.MiniPosY is int y)
+        {
+            var saved = new PixelPoint(x, y);
+            foreach (var screen in Screens.All)
+            {
+                if (screen.WorkingArea.Contains(saved + new PixelVector(40, 10))) { return saved; }
+            }
+        }
+        return Position;
+    }
+
+    private void SaveMiniPosition()
+    {
+        if (_mini is null) { return; }
+        _settings.MiniPosX = _mini.Position.X;
+        _settings.MiniPosY = _mini.Position.Y;
+    }
+
+    /// <summary>Die belegten Senderknöpfe für die Auswahlliste des MiniPlayers.</summary>
+    private List<StationItem> MiniStations() => _rows.Take(StationStore.MaxStations).Where(r => r.IsValid).ToList();
+
+    private void SetMiniSong(string text)
+    {
+        _miniSong = text;
+        _mini?.SetSong(text);
+    }
+
+    private void ClearLevels()
+    {
+        Level.Clear();
+        _mini?.ClearLevels();
+    }
+
     // ==== Ereignisse des Players (BASS-Threads) ====
 
     private void Player_TagsChanged() => Dispatcher.UIThread.Post(() => { if (_player.HasStream) { ShowTitle(); } });
@@ -575,6 +691,7 @@ public partial class MainWindow : Window
         }
         StopStream();
         InfoText.Text = "◴ Trying to reconnect...";
+        SetMiniSong(InfoText.Text);
         var station = _current;
         DispatcherTimer.RunOnce(() => { if (_current == station && !_player.HasStream) { _ = PlayStationAsync(station); } }, TimeSpan.FromSeconds(2));
     });
@@ -826,6 +943,8 @@ public partial class MainWindow : Window
         AutostartCheck.IsChecked = Autostart.IsEnabled();
         AlwaysOnTopCheck.IsChecked = _settings.AlwaysOnTop;
         AutoStopRecordingCheck.IsChecked = _settings.AutoStopRecording;
+        StartMiniRadio.IsChecked = _settings.StartMode == 1;
+        StartMainRadio.IsChecked = _settings.StartMode != 1;
         Topmost = _settings.AlwaysOnTop;
         _loadingSettings = false;
         FillAutoplayCombo();
@@ -884,6 +1003,12 @@ public partial class MainWindow : Window
     {
         if (_loadingSettings) { return; }
         Topmost = _settings.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+    }
+
+    private void StartModeRadio_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) { return; }
+        _settings.StartMode = StartMiniRadio.IsChecked == true ? 1 : 0;
     }
 
     private void AutoStopRecordingCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)

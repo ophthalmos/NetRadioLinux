@@ -37,39 +37,6 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
-    <!-- Bedienknöpfe: dunkelgrau mit weißen Symbolen (SystemColors.ControlDark, Rahmen schwarz) -->
-    <Style Selector=":is(Button).ctrl">
-      <Setter Property="Background" Value="#A0A0A0" />
-      <Setter Property="BorderBrush" Value="Black" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="MinHeight" Value="29" />
-      <Setter Property="Margin" Value="1" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector=":is(Button).ctrl:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Gray" />
-      <Setter Property="BorderBrush" Value="Black" />
-    </Style>
-    <Style Selector=":is(Button).ctrl:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="DimGray" />
-    </Style>
-    <Style Selector=":is(Button).ctrl:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#C4C4C4" />
-      <Setter Property="BorderBrush" Value="#8A8A8A" />
-    </Style>
-    <Style Selector=":is(Button).ctrl:disabled Image">
-      <Setter Property="Opacity" Value="0.55" />
-    </Style>
-    <Style Selector="Button.ctrl.paused, Button.ctrl.recording">
-      <Setter Property="Background" Value="Maroon" />
-    </Style>
-    <Style Selector="Button.ctrl.paused:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ctrl.recording:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#A02020" />
-    </Style>
     <!-- URL-Zeile: während der Aufnahme die Dateigröße, danach die Aufnahmedatei (anklickbar) -->
     <Style Selector="TextBlock.line.recording">
       <Setter Property="Foreground" Value="Maroon" />
@@ -441,6 +408,18 @@
           </Grid>
           <Border Classes="group">
             <StackPanel Spacing="4">
+              <TextBlock Classes="grouphead" Text="Mode" />
+              <StackPanel Orientation="Horizontal" Spacing="14">
+                <TextBlock Text="Start:" VerticalAlignment="Center" />
+                <RadioButton x:Name="StartMainRadio" GroupName="StartMode" Content="Main window" MinHeight="0"
+                             IsCheckedChanged="StartModeRadio_IsCheckedChanged" />
+                <RadioButton x:Name="StartMiniRadio" GroupName="StartMode" Content="Miniplayer" MinHeight="0"
+                             IsCheckedChanged="StartModeRadio_IsCheckedChanged" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="group">
+            <StackPanel Spacing="4">
               <TextBlock Classes="grouphead" Text="Miscellaneous" />
               <CheckBox x:Name="AlwaysOnTopCheck" Content="Stay always on top of all other windows" MinHeight="0"
                         IsCheckedChanged="AlwaysOnTopCheck_IsCheckedChanged" />
@@ -456,6 +435,13 @@
             </StackPanel>
           </Border>
         </StackPanel>
+      </TabItem>
+
+      <!-- ==== MiniPlayer: Reiter wie ein Knopf (nur Symbol, wie in der Windows-Fassung) ==== -->
+      <TabItem ToolTip.Tip="MiniPlayer (Esc)">
+        <TabItem.Header>
+          <Image Source="/Assets/18_launch.png" Width="16" Height="16" />
+        </TabItem.Header>
       </TabItem>
 
     </TabControl>

@@ -27,6 +27,14 @@ internal sealed class AppSettings
     /// <summary>Aufnahme beim nächsten Titelwechsel beenden (und die Wiedergabe anhalten, wie in der Windows-Fassung).</summary>
     public bool AutoStopRecording { get; set; }
 
+    /// <summary>Start mit dem Hauptfenster (0) oder dem MiniPlayer (1), wie StartMode der Windows-Fassung (ohne Tray-Modus).</summary>
+    public int StartMode { get; set; }
+
+    /// <summary>Position des MiniPlayers; null: beim ersten Mal an der Stelle des Hauptfensters.</summary>
+    public int? MiniPosX { get; set; }
+
+    public int? MiniPosY { get; set; }
+
     /// <summary>ALSA-Kennung des Ausgabegeräts (etwa „pulse“ oder „sysdefault:CARD=PCH“); „default“ folgt der Systemeinstellung.</summary>
     public string OutputDevice { get; set; } = Player.DefaultDevice;
 
