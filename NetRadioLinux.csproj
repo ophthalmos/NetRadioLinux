@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>NetRadioLinux</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <Title>NetRadio</Title>
+    <Description>NetRadio für Linux</Description>
+    <Version>0.1.0</Version>
+    <Copyright>(c) 2026 by W. Happe, GPL v3</Copyright>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+  </ItemGroup>
+
+  <!-- Gemeinsam mit der Windows-Fassung (..\NetRadio): verknüpft, nicht kopiert. Änderungen dort wirken in beiden Fassungen. -->
+  <ItemGroup>
+    <Compile Include="..\NetRadio\cls\Bass.cs" Link="Shared\Bass.cs" />
+    <Compile Include="..\NetRadio\cls\StreamTags.cs" Link="Shared\StreamTags.cs" />
+  </ItemGroup>
+
+  <!-- BASS für Linux (x86_64) von un4seen.com: libbass.so und Plugins wie libbass_aac.so, landen neben dem Programm -->
+  <ItemGroup>
+    <None Include="lib\linux-x64\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

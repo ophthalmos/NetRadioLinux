@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+
+# BASS ist nicht quelloffen (wie bass.dll in der Windows-Fassung nicht im Repository)
+/lib/**/*.so
+
+# lokale Notizen
+/CLAUDE.local.md
