@@ -30,6 +30,11 @@ internal sealed class AppSettings
     /// <summary>Start mit dem Hauptfenster (0) oder dem MiniPlayer (1), wie StartMode der Windows-Fassung (ohne Tray-Modus).</summary>
     public int StartMode { get; set; }
 
+    /// <summary>Position des Hauptfensters; null: beim ersten Mal mittig auf dem Bildschirm.</summary>
+    public int? FormPosX { get; set; }
+
+    public int? FormPosY { get; set; }
+
     /// <summary>Position des MiniPlayers; null: beim ersten Mal an der Stelle des Hauptfensters.</summary>
     public int? MiniPosX { get; set; }
 

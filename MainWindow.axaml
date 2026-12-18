@@ -248,8 +248,8 @@
           <UniformGrid Columns="5" Margin="0,5,0,0">
             <Button x:Name="PlayPauseButton" Classes="ctrl" ToolTip.Tip="Play/Pause (Space)" Click="PlayPauseButton_Click">
               <Panel>
-                <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
-                <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
+                  <Image x:Name="PlayImage" Source="/Assets/play_white.png" Width="16" Height="16" />
+                  <Image x:Name="PauseImage" Source="/Assets/pause_white.png" Width="16" Height="16" IsVisible="False" />
               </Panel>
             </Button>
             <RepeatButton Classes="ctrl" ToolTip.Tip="Decrease Volume (-)" Delay="400" Interval="40" Click="DecreaseButton_Click">
@@ -309,8 +309,9 @@
                 <TextBlock Grid.Column="1" Text="Station Name" />
                 <TextBlock Grid.Column="2" Text="URL" />
               </Grid>
+              <Panel>
               <ListBox x:Name="StationGrid" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                       SelectionChanged="StationGrid_SelectionChanged">
+                       SelectionChanged="StationGrid_SelectionChanged" PointerCaptureLost="StationGrid_PointerCaptureLost">
                 <ListBox.ContextMenu>
                   <ContextMenu>
                     <MenuItem Header="Edit" InputGesture="F2" Click="EditMenuItem_Click" />
@@ -358,6 +359,15 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
+              <!-- Einfügelinie beim Verschieben per Maus, wie in der Windows-Fassung -->
+              <Canvas x:Name="DropCanvas" IsHitTestVisible="False">
+                <Grid x:Name="DropLine" ColumnDefinitions="6,*,6" Height="10" IsVisible="False">
+                  <Path Data="M0,0 L6,5 L0,10 Z" Fill="#0078D7" />
+                  <Rectangle Grid.Column="1" Height="2" Fill="#99B4D1" />
+                  <Path Grid.Column="2" Data="M6,0 L0,5 L6,10 Z" Fill="#0078D7" />
+                </Grid>
+              </Canvas>
+              </Panel>
             </DockPanel>
           </Border>
         </DockPanel>
@@ -497,16 +507,18 @@
               <TextBlock Grid.Row="5" Text="Edit button text" />
               <TextBlock Grid.Row="5" Grid.Column="1" Text="F2" />
             </Grid>
-            <TextBlock Classes="helphead" Text="Stations shortcuts" Margin="4,6,0,0" />
-            <Grid Classes="help" ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto">
+            <TextBlock Classes="helphead" Text="Stations shortcuts" Margin="4,3,0,0" />
+            <Grid Classes="help" ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto,Auto">
               <TextBlock Grid.Row="0" Text="Current row to position n" />
               <TextBlock Grid.Row="0" Grid.Column="1" Text="Alt and 1-9" />
               <TextBlock Grid.Row="1" Text="Move row up/down" />
               <TextBlock Grid.Row="1" Grid.Column="1" Text="Alt and Up/Down" />
               <TextBlock Grid.Row="2" Text="Move row far up/down" />
               <TextBlock Grid.Row="2" Grid.Column="1" Text="Alt and PgUp/PgDn" />
+              <TextBlock Grid.Row="3" Text="Move row to new position" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Text="Drag 'n drop (mouse)" />
             </Grid>
-            <TextBlock Text="Use the Esc key to switch between main and miniplayer." Margin="4,8,0,0" />
+            <TextBlock Text="Use the Esc key to switch between main and miniplayer." Margin="4,4,0,0" />
             <TextBlock Text="Esc + Shift terminates." Margin="4,0,0,0" />
           </StackPanel>
         </Border>
@@ -550,7 +562,11 @@
             </StackPanel>
             <Button Classes="link" Content="BASS is free for non-commercial use." Click="BassLicenseLink_Click" />
             <Separator Margin="0,3" />
-            <TextBlock x:Name="AppVersionText" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="UpdateButton" Content="Check for updates" Padding="10,2" MinWidth="140"
+                      HorizontalContentAlignment="Center" Click="UpdateButton_Click" />
+              <TextBlock x:Name="AppVersionText" VerticalAlignment="Center" />
+            </StackPanel>
           </StackPanel>
         </Border>
       </TabItem>

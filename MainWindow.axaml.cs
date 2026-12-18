@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
@@ -29,6 +30,13 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _levelTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly DispatcherTimer _spectrumTimer = new() { Interval = TimeSpan.FromMilliseconds(47) }; // ~21 Bilder/s wie in Windows
     private readonly float[] _fft = new float[1024];
+    private readonly DispatcherTimer _dragScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private StationItem? _dragItem;           // Zeile unter dem Mausdruck (Kandidat fürs Verschieben)
+    private bool _dragging;                   // Maus über die Schwelle bewegt: Zeile wird verschoben
+    private Point _dragStart, _dragPoint;     // bezogen auf DropCanvas (deckt die Senderliste ab)
+    private int _dropIndex = -1;              // Zielzeile: Einfügen vor dieser Zeile
+    private (StationItem Item, bool Url)? _pendingEdit;
+    private string? _updateUrl;               // gesetzt, sobald eine neuere Version gefunden ist: Knopf öffnet den Download // Klick auf die gewählte Zeile: beim Loslassen bearbeiten, wenn nicht gezogen
     private readonly Stopwatch _playTime = new();
     private AppSettings _settings = new();
     private StationItem? _current;            // gewählter Sender (spielt, verbindet, pausiert oder gestoppt)
@@ -56,11 +64,16 @@ public partial class MainWindow : Window
         InitializeComponent();
         _settings = AppSettings.Load();
         if (Program.StartMini || _settings.StartMode == 1) { Opacity = 0; } // Start im MiniPlayer: Hauptfenster nicht aufblitzen lassen
+        RestorePosition();
         _levelTimer.Tick += LevelTimer_Tick;
         _spectrumTimer.Tick += SpectrumTimer_Tick;
         // Tastenkürzel vor den Steuerelementen auswerten: Die Leertaste soll Play/Pause schalten, nicht den fokussierten Knopf
         // auslösen. Ein Tunnel-Handler lässt sich in XAML nicht eintragen.
         AddHandler(KeyDownEvent, Window_PreviewKeyDown, RoutingStrategies.Tunnel);
+        // Bewegen und Loslassen auch dann sehen, wenn ListBoxItem das Ereignis schon behandelt hat (in XAML nicht einstellbar)
+        StationGrid.AddHandler(PointerMovedEvent, StationGrid_PointerMoved, RoutingStrategies.Bubble, handledEventsToo: true);
+        StationGrid.AddHandler(PointerReleasedEvent, StationGrid_PointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        _dragScrollTimer.Tick += DragScrollTimer_Tick;
     }
 
     // ==== Fenster ====
@@ -104,6 +117,7 @@ public partial class MainWindow : Window
         if (_stationsChanged) { StationStore.Save(_rows); }
         AutosaveHistory();
         if (_mini?.IsVisible == true) { SaveMiniPosition(); } // Ende aus dem MiniPlayer heraus
+        else { SavePosition(); }
         _settings.Save();
         _levelTimer.Stop();
         _spectrumTimer.Stop();
@@ -181,6 +195,12 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_dragging && e.Key == Key.Escape)
+        {
+            EndDrag(); // Verschieben abbrechen, nicht zum MiniPlayer wechseln
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Q && e.KeyModifiers == KeyModifiers.Control)
         {
             Close();
@@ -616,9 +636,51 @@ public partial class MainWindow : Window
 
     private void ShowVersions()
     {
-        AppVersionText.Text = "Current version: " + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
+        AppVersionText.Text = CurrentVersionText;
         var bass = Player.BassVersion;
         BassVersionText.Text = bass is null ? string.Empty : $"(v{bass})";
+    }
+
+    private static string CurrentVersionText => "Current version: " + UpdateCheck.CurrentVersion.ToString(3);
+
+    /// <summary>Wie in der Windows-Fassung: Der erste Klick prüft, ist eine neuere Version da, öffnet der nächste Klick den
+    /// Download. Ein Paket installiert der Benutzer selbst (apt braucht sein Passwort), deshalb nur der Link im Browser.</summary>
+    private async void UpdateButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_updateUrl is not null)
+        {
+            OpenLink(_updateUrl);
+            return;
+        }
+        UpdateButton.IsEnabled = false;
+        AppVersionText.Text = "Checking for updates...";
+        UpdateCheck.Info? info;
+        try { info = await UpdateCheck.FetchAsync(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Xml.XmlException or IOException)
+        {
+            Log.Write("Update-Prüfung: " + ex.Message);
+            AppVersionText.Text = CurrentVersionText;
+            await ConfirmDialog.ShowMessageAsync(this, "Check for updates", ex is OperationCanceledException
+                ? "www.netradio.info does not respond." : "No update information available.\n" + ex.Message);
+            return;
+        }
+        finally { UpdateButton.IsEnabled = true; }
+        if (info is null)
+        {
+            AppVersionText.Text = CurrentVersionText;
+            await ConfirmDialog.ShowMessageAsync(this, "Check for updates", "No update information available.");
+            return;
+        }
+        Log.Write($"Update-Prüfung: {info.Version} verfügbar, installiert {UpdateCheck.CurrentVersion.ToString(3)}");
+        if (info.Version.CompareTo(UpdateCheck.CurrentVersion) > 0)
+        {
+            _updateUrl = info.DownloadUrl ?? "https://www.netradio.info/app/";
+            AppVersionText.Text = "Update available: v" + info.Version.ToString(3);
+            UpdateButton.Content = "Download";
+            UpdateButton.Classes.Add("accent");
+            ToolTip.SetTip(UpdateButton, _updateUrl);
+        }
+        else { AppVersionText.Text = "No update available (v" + UpdateCheck.CurrentVersion.ToString(3) + ")"; }
     }
 
     private async void OpenLink(string url)
@@ -695,6 +757,7 @@ public partial class MainWindow : Window
         _mini.SetPlayState(_player.IsPlaying, _player.IsPaused);
         _mini.SetPinned(_settings.AlwaysOnTop); // wie in der Windows-Fassung: der Pin-Knopf gilt bis zum nächsten Wechsel
         _mini.Position = MiniPosition();
+        if (Opacity > 0) { SavePosition(); } // beim Start im MiniPlayer war das Hauptfenster nie zu sehen
         Hide();
         Opacity = 1;
         _mini.Show();
@@ -728,6 +791,28 @@ public partial class MainWindow : Window
             }
         }
         return Position;
+    }
+
+    /// <summary>Gespeicherte Position des Hauptfensters übernehmen, wenn sie noch auf einem Bildschirm liegt (sonst mittig).</summary>
+    private void RestorePosition()
+    {
+        if (_settings.FormPosX is not int x || _settings.FormPosY is not int y) { return; }
+        var saved = new PixelPoint(x, y);
+        foreach (var screen in Screens.All)
+        {
+            if (screen.WorkingArea.Contains(saved + new PixelVector(40, 10)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Position = saved;
+                return;
+            }
+        }
+    }
+
+    private void SavePosition()
+    {
+        _settings.FormPosX = Position.X;
+        _settings.FormPosY = Position.Y;
     }
 
     private void SaveMiniPosition()
@@ -793,13 +878,116 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Wie in der DataGridView der Windows-Fassung: Der erste Klick wählt die Zeile, ein Klick auf die bereits gewählte
-    /// Zeile bearbeitet die angeklickte Spalte (Name oder URL). Läuft vor der Auswahl durch die ListBox, sieht also die alte Auswahl.</summary>
+    /// Zeile bearbeitet die angeklickte Spalte (Name oder URL). Läuft vor der Auswahl durch die ListBox, sieht also die alte Auswahl.
+    /// Bearbeitet wird erst beim Loslassen, denn bei gedrückter Maustaste kann die Zeile auch verschoben werden.</summary>
     private void StationRow_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Grid { DataContext: StationItem item } row || _editing is not null || e.KeyModifiers != KeyModifiers.None) { return; }
-        if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || item != StationGrid.SelectedItem) { return; }
+        if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) { return; }
         var url = e.GetPosition(row).X >= row.ColumnDefinitions[0].ActualWidth + row.ColumnDefinitions[1].ActualWidth;
-        Dispatcher.UIThread.Post(() => BeginEdit(item, url));
+        _pendingEdit = item == StationGrid.SelectedItem ? (item, url) : null;
+        _dragItem = item;
+        _dragging = false;
+        _dragStart = e.GetPosition(DropCanvas);
+    }
+
+    // ==== Stations-Tab: Verschieben per Maus ====
+
+    private void StationGrid_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragItem is null) { return; }
+        if (!e.GetCurrentPoint(StationGrid).Properties.IsLeftButtonPressed)
+        {
+            EndDrag();
+            return;
+        }
+        _dragPoint = e.GetPosition(DropCanvas);
+        if (!_dragging)
+        {
+            var moved = _dragPoint - _dragStart;
+            if (Math.Abs(moved.X) < 4 && Math.Abs(moved.Y) < 4) { return; } // wie SystemInformation.DragSize unter Windows
+            _dragging = true;
+            _pendingEdit = null;
+            e.Pointer.Capture(StationGrid);
+            StationGrid.Cursor = new Cursor(StandardCursorType.DragMove);
+            _dragScrollTimer.Start();
+        }
+        UpdateDropLine();
+    }
+
+    private void StationGrid_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_dragItem is not { } item) { return; }
+        var dragging = _dragging;
+        var target = _dropIndex;
+        var edit = _pendingEdit;
+        EndDrag();
+        if (dragging)
+        {
+            if (target >= 0) { DropRow(item, target); }
+        }
+        else if (edit is { } pending && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            Dispatcher.UIThread.Post(() => BeginEdit(pending.Item, pending.Url));
+        }
+    }
+
+    private void StationGrid_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_dragging) { EndDrag(); }
+    }
+
+    /// <summary>Am oberen und unteren Rand der Liste weiterrollen, solange die Maus dort steht.</summary>
+    private void DragScrollTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_dragging || StationGrid.FindDescendantOfType<ScrollViewer>() is not { } scroller) { return; }
+        const double edge = 8;
+        if (_dragPoint.Y < edge) { scroller.LineUp(); }
+        else if (_dragPoint.Y > DropCanvas.Bounds.Height - edge) { scroller.LineDown(); }
+        else { return; }
+        Dispatcher.UIThread.Post(UpdateDropLine, DispatcherPriority.Background);
+    }
+
+    /// <summary>Zielzeile unter der Maus ermitteln und die Einfügelinie an ihren oberen Rand setzen.</summary>
+    private void UpdateDropLine()
+    {
+        _dropIndex = -1;
+        if (_dragging && _dragPoint.Y >= 0 && _dragPoint.Y < DropCanvas.Bounds.Height)
+        {
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                if (StationGrid.ContainerFromIndex(i) is not Control { IsVisible: true } row || row.TranslatePoint(default, DropCanvas) is not { } top) { continue; }
+                if (_dragPoint.Y < top.Y || _dragPoint.Y >= top.Y + row.Bounds.Height) { continue; }
+                _dropIndex = i;
+                Canvas.SetLeft(DropLine, top.X);
+                Canvas.SetTop(DropLine, top.Y - DropLine.Height / 2 + 1);
+                DropLine.Width = row.Bounds.Width;
+                break;
+            }
+        }
+        DropLine.IsVisible = _dropIndex >= 0;
+    }
+
+    private void EndDrag()
+    {
+        _dragItem = null;
+        _dragging = false;
+        _pendingEdit = null;
+        _dropIndex = -1;
+        _dragScrollTimer.Stop();
+        DropLine.IsVisible = false;
+        StationGrid.Cursor = null;
+    }
+
+    /// <summary>Wie in der Windows-Fassung: vor der Zielzeile einfügen.</summary>
+    private void DropRow(StationItem item, int target)
+    {
+        EndEdit(true);
+        var from = _rows.IndexOf(item);
+        if (from < 0) { return; }
+        if (from < target) { target--; }
+        if (from != target) { _rows.Move(from, target); }
+        RowsChanged(item);
     }
 
     private void EditMenuItem_Click(object? sender, RoutedEventArgs e) => BeginEdit(StationGrid.SelectedItem as StationItem);
