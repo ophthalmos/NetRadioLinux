@@ -21,6 +21,7 @@ internal sealed class Player : IDisposable
     private readonly SYNCPROC _metaSync;
     private readonly SYNCPROC _oggSync;
     private readonly SYNCPROC _downloadEnded;
+    private readonly DOWNLOADPROC _download;
 
     private IntPtr _agent;
     private bool _initialized;
@@ -33,6 +34,7 @@ internal sealed class Player : IDisposable
         _metaSync = OnMeta;
         _oggSync = OnOggChange;
         _downloadEnded = OnDownloadEnded;
+        _download = OnDownload;
     }
 
     /// <summary>Titel oder Senderangaben haben sich geändert (BASS-Thread).</summary>
@@ -185,7 +187,7 @@ internal sealed class Player : IDisposable
         // BASS_ErrorGetCode gilt je Thread: im selben Thread abfragen, in dem der Stream geöffnet wurde
         var (handle, createError) = await Task.Run(() =>
         {
-            var h = Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, null, IntPtr.Zero);
+            var h = Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, _download, IntPtr.Zero);
             return (h, h == 0 ? Bass.BASS_ErrorGetCode() : BASSError.BASS_OK);
         });
         if (request != _request) // während des Öffnens überholt
@@ -257,12 +259,113 @@ internal sealed class Player : IDisposable
     private void FreeStream()
     {
         if (_stream == 0) { return; }
+        StopRecording(); // die Aufnahme gehört zum Stream
         Bass.BASS_StreamFree(_stream);
         Log.Write("Gestoppt");
         _stream = 0;
         Tags = null;
         TagsFound = false;
     }
+
+    #region Aufnahme
+
+    // Der Datenstrom wird unverändert gespeichert, wie er vom Sender kommt (DOWNLOADPROC im Download-Thread von BASS).
+    private readonly object _recordLock = new();
+    private FileStream? _recordFile;
+    private byte[] _recordBuffer = [];
+    private long _recordedBytes;
+
+    /// <summary>Die Aufnahme ist beendet, weil der Sender die Verbindung beendet hat oder nicht geschrieben werden konnte
+    /// (BASS-Thread). Liefert den Pfad der Datei und null bzw. einen Fehlertext.</summary>
+    public event Action<string, string?>? RecordingEnded;
+
+    /// <summary>Pfad der laufenden Aufnahme oder null.</summary>
+    public string? RecordingPath { get; private set; }
+
+    public bool IsRecording => RecordingPath is not null;
+
+    /// <summary>Bisher geschriebene Bytes der laufenden Aufnahme.</summary>
+    public long RecordedBytes => Interlocked.Read(ref _recordedBytes);
+
+    /// <summary>Dateiendung für die Aufnahme oder null, wenn das Format nicht unverändert gespeichert werden kann. Ogg (Vorbis,
+    /// Opus, FLAC) braucht die Kopfdaten vom Anfang des Datenstroms, die mitten in der Sendung fehlen (wie in der Windows-Fassung).</summary>
+    public string? RecordingExtension => _stream == 0 ? null : Bass.BASS_ChannelGetInfo(_stream)?.ctype switch
+    {
+        BASSChannelType.BASS_CTYPE_STREAM_MP3 => ".mp3",
+        BASSChannelType.BASS_CTYPE_STREAM_AAC => ".aac", // auch HLS-Sender mit AAC-Segmenten
+        _ => null,
+    };
+
+    /// <summary>Beginnt die Aufnahme in <paramref name="path"/>. Liefert null oder einen Fehlertext.</summary>
+    public string? StartRecording(string path)
+    {
+        if (_stream == 0) { return "No station is playing."; }
+        StopRecording();
+        try
+        {
+            var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            lock (_recordLock)
+            {
+                Interlocked.Exchange(ref _recordedBytes, 0);
+                _recordFile = file;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Aufnahme nicht möglich: " + ex.Message);
+            return ex.Message;
+        }
+        RecordingPath = path;
+        Log.Write("Aufnahme: " + path);
+        return null;
+    }
+
+    /// <summary>Beendet die Aufnahme und liefert den Pfad der Datei (null, wenn keine lief).</summary>
+    public string? StopRecording()
+    {
+        var path = RecordingPath;
+        RecordingPath = null;
+        lock (_recordLock)
+        {
+            if (_recordFile is null) { return path; }
+            try { _recordFile.Dispose(); }
+            catch (IOException ex) { Log.Write("Aufnahme schließen: " + ex.Message); }
+            _recordFile = null;
+        }
+        if (path is not null) { Log.Write($"Aufnahme beendet: {RecordedBytes} Bytes"); }
+        return path;
+    }
+
+    private void OnDownload(IntPtr buffer, int length, IntPtr user)
+    {
+        if (length == 0 && buffer != IntPtr.Zero) { return; } // HTTP-Kopfzeilen
+        string? path, error = null;
+        lock (_recordLock)
+        {
+            if (_recordFile is null) { return; }
+            path = _recordFile.Name;
+            if (buffer != IntPtr.Zero)
+            {
+                try
+                {
+                    if (_recordBuffer.Length < length) { _recordBuffer = new byte[length + 1024]; }
+                    Marshal.Copy(buffer, _recordBuffer, 0, length);
+                    _recordFile.Write(_recordBuffer, 0, length);
+                    Interlocked.Add(ref _recordedBytes, length);
+                    return;
+                }
+                catch (IOException ex) { error = ex.Message; }
+            }
+            // Download beendet (buffer == 0) oder Schreibfehler: Datei schließen, der UI-Thread räumt den Rest auf
+            try { _recordFile.Dispose(); }
+            catch (IOException) { /* schon gemeldet oder unerheblich */ }
+            _recordFile = null;
+        }
+        Log.Write(error is null ? "Aufnahme beendet: Download zu Ende" : "Aufnahme abgebrochen: " + error);
+        RecordingEnded?.Invoke(path, error);
+    }
+
+    #endregion
 
     #region BASS-Callbacks (BASS-Threads)
 

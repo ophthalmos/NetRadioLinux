@@ -41,6 +41,7 @@
     <AvaloniaResource Include="..\NetRadio\img\volume_up_white.png" Link="Assets\volume_up_white.png" />
     <AvaloniaResource Include="..\NetRadio\img\replay_white.png" Link="Assets\replay_white.png" />
     <AvaloniaResource Include="..\NetRadio\img\mic_white.png" Link="Assets\mic_white.png" />
+    <AvaloniaResource Include="..\NetRadio\img\stop_white.png" Link="Assets\stop_white.png" />
     <AvaloniaResource Include="..\NetRadio\img\volume.png" Link="Assets\volume.png" />
   </ItemGroup>
 

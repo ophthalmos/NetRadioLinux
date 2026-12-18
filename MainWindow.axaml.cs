@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private string? _lastTagText;             // zuletzt angezeigter Titel; Wiederholungen derselben Metadaten nicht protokollieren
     private TimeSpan _totalPlayed;            // Spielzeit der Sitzung ohne den laufenden Sender
     private int _previousTab;
+    private string? _recordedFile;            // zuletzt beendete Aufnahme; steht anklickbar in der URL-Zeile
 
     public MainWindow()
     {
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
 
         _player.TagsChanged += Player_TagsChanged;
         _player.ConnectionLost += Player_ConnectionLost;
+        _player.RecordingEnded += Player_RecordingEnded;
         _initError = _player.Init(_settings.OutputDevice);
         if (_initError is not null)
         {
@@ -97,6 +99,7 @@ public partial class MainWindow : Window
         _levelTimer.Stop();
         _player.TagsChanged -= Player_TagsChanged;
         _player.ConnectionLost -= Player_ConnectionLost;
+        _player.RecordingEnded -= Player_RecordingEnded;
         _player.Dispose();
         Log.Write("Ende");
     }
@@ -233,7 +236,15 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void DisplayText_PointerPressed(object? sender, PointerPressedEventArgs e) => _displayLine = sender as TextBlock;
+    private void DisplayText_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _displayLine = sender as TextBlock;
+        // Linksklick auf die Aufnahmedatei in der URL-Zeile: im Dateimanager zeigen (wie in der Windows-Fassung)
+        if (sender == UrlText && _recordedFile is { } file && UrlText.Classes.Contains("recorded") && e.GetCurrentPoint(UrlText).Properties.IsLeftButtonPressed)
+        {
+            _ = ShowRecordedFileAsync(file);
+        }
+    }
 
     private async void GoogleMenuItem_Click(object? sender, RoutedEventArgs e)
     {
@@ -258,6 +269,7 @@ public partial class MainWindow : Window
             case Key.Add or Key.OemPlus: SetVolume(_settings.Volume + 1); break;
             case Key.Subtract or Key.OemMinus: SetVolume(_settings.Volume - 1); break;
             case Key.Back: Reload(); break;
+            case Key.Insert: _ = ToggleRecordingAsync(); break;
             case >= Key.D1 and <= Key.D9: PlayNumber(e.Key - Key.D1 + 1); break;
             case >= Key.NumPad1 and <= Key.NumPad9: PlayNumber(e.Key - Key.NumPad1 + 1); break;
             default: return;
@@ -270,6 +282,7 @@ public partial class MainWindow : Window
     private async Task PlayStationAsync(StationItem station)
     {
         var request = ++_playRequest;
+        EndRecording(); // ein anderer Sender oder Neustart beendet die Aufnahme
         SetCurrent(station);
         _levelTimer.Stop();
         _totalPlayed += _playTime.Elapsed;
@@ -279,7 +292,7 @@ public partial class MainWindow : Window
         Level.Clear();
         StationText.Text = station.LongName;
         TitleText.Text = "-";
-        UrlText.Text = station.Url;
+        ShowUrlLine(station.Url);
         if (_initError is not null)
         {
             InfoText.Text = _initError;
@@ -323,6 +336,7 @@ public partial class MainWindow : Window
             {
                 _playTime.Start();
                 _pausedSince = null;
+                if (_recordedFile is not null && _current is not null) { ShowUrlLine(_current.Url); } // Aufnahmedatei wieder durch die Adresse ersetzen
             }
         }
         else { Reload(); }
@@ -347,6 +361,7 @@ public partial class MainWindow : Window
     private void StopStream()
     {
         _playRequest++;
+        EndRecording();
         _player.Stop();
         _levelTimer.Stop();
         _playTime.Stop();
@@ -369,6 +384,11 @@ public partial class MainWindow : Window
             Level.SetLevels(left, right);
         }
         if ((int)_playTime.Elapsed.TotalSeconds != _shownSeconds) { UpdateInfoLine(); }
+        if (_player.IsRecording)
+        {
+            var size = "Downloading " + Recording.FormatSize(_player.RecordedBytes);
+            if (UrlText.Text != size) { UrlText.Text = size; }
+        }
     }
 
     private void SetCurrent(StationItem? station)
@@ -387,6 +407,7 @@ public partial class MainWindow : Window
         TitleText.Text = text;
         if (text == _lastTagText) { return; }
         _lastTagText = text;
+        if (_player.IsRecording && _settings.AutoStopRecording && _player.TagsFound && !stationNameOnly) { FinishRecording(); }
         if (_player.TagsFound && !stationNameOnly && !string.IsNullOrWhiteSpace(text) && _settings.LogHistory) { AddToHistory(text); }
     }
 
@@ -414,6 +435,11 @@ public partial class MainWindow : Window
         PlayImage.IsVisible = !playing;
         PauseImage.IsVisible = playing;
         PlayPauseButton.Classes.Set("paused", _player.IsPaused);
+        var recording = _player.IsRecording;
+        RecordButton.IsEnabled = recording || (_initError is null && _player.HasStream);
+        RecordButton.Classes.Set("recording", recording);
+        MicImage.IsVisible = !recording;
+        RecordStopImage.IsVisible = recording;
     }
 
     private void SetVolume(int value)
@@ -437,9 +463,107 @@ public partial class MainWindow : Window
         SetCurrent(_current);
     }
 
+    // ==== Player-Tab: Aufnahme ====
+
+    private void RecordButton_Click(object? sender, RoutedEventArgs e) => _ = ToggleRecordingAsync();
+
+    /// <summary>Aufnahmeknopf (Einfg): startet die Aufnahme des laufenden Senders oder beendet sie, hält dann die Wiedergabe an
+    /// und zeigt die Datei in der URL-Zeile (wie in der Windows-Fassung).</summary>
+    private async Task ToggleRecordingAsync()
+    {
+        if (_player.IsRecording)
+        {
+            FinishRecording();
+            return;
+        }
+        if (!_player.IsPlaying || _current is null) { return; }
+        if (_player.RecordingExtension is not { } extension)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Format not supported", "Recording is only available for MP3 and AAC streams.");
+            return;
+        }
+        string? error;
+        try { error = _player.StartRecording(Recording.NewFilePath(_current.ShortName, extension)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = ex.Message; }
+        if (error is not null)
+        {
+            await ConfirmDialog.ShowMessageAsync(this, "Recording failed", error);
+            return;
+        }
+        _recordedFile = null;
+        UrlText.Classes.Set("recorded", false);
+        UrlText.Classes.Set("recording", true);
+        UrlText.Text = "Downloading " + Recording.FormatSize(0);
+        // die Spielzeit zählt ab Aufnahmebeginn (wie in der Windows-Fassung)
+        _totalPlayed += _playTime.Elapsed;
+        _playTime.Restart();
+        UpdateInfoLine();
+        UpdatePlayButton();
+    }
+
+    /// <summary>Beendet die Aufnahme per Knopf oder beim Titelwechsel: Wiedergabe anhalten, Datei anklickbar zeigen.</summary>
+    private void FinishRecording()
+    {
+        var path = EndRecording();
+        if (_player.IsPlaying) { PlayPause(); }
+        if (path is not null) { ShowRecordedFile(path); }
+    }
+
+    /// <summary>Beendet eine laufende Aufnahme (auch vor Senderwechsel, Stopp und Neustart) und meldet die Datei in der
+    /// Statuszeile. Liefert den Pfad oder null, wenn keine Aufnahme lief.</summary>
+    private string? EndRecording()
+    {
+        if (!_player.IsRecording) { return null; }
+        var path = _player.StopRecording();
+        if (path is not null) { StatusText.Text = "Recording saved: " + Recording.DisplayPath(path); }
+        UrlText.Classes.Set("recording", false);
+        if (_current is not null) { UrlText.Text = _current.Url; }
+        UpdatePlayButton();
+        return path;
+    }
+
+    private void ShowRecordedFile(string path)
+    {
+        _recordedFile = path;
+        UrlText.Classes.Set("recording", false);
+        UrlText.Classes.Set("recorded", true);
+        UrlText.Text = Recording.DisplayPath(path);
+    }
+
+    /// <summary>Normale URL-Zeile (keine Aufnahme, keine Aufnahmedatei).</summary>
+    private void ShowUrlLine(string url)
+    {
+        _recordedFile = null;
+        UrlText.Classes.Set("recording", _player.IsRecording);
+        UrlText.Classes.Set("recorded", false);
+        UrlText.Text = url;
+    }
+
+    private async Task ShowRecordedFileAsync(string path)
+    {
+        if (!File.Exists(path))
+        {
+            StatusText.Text = "File not found: " + path;
+            return;
+        }
+        if (!await Recording.ShowInFileManagerAsync(path))
+        {
+            await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(Path.GetDirectoryName(path)!));
+        }
+    }
+
     // ==== Ereignisse des Players (BASS-Threads) ====
 
     private void Player_TagsChanged() => Dispatcher.UIThread.Post(() => { if (_player.HasStream) { ShowTitle(); } });
+
+    /// <summary>Der Player hat die Aufnahme selbst beendet: Download zu Ende oder Datei nicht beschreibbar.</summary>
+    private void Player_RecordingEnded(string path, string? error) => Dispatcher.UIThread.Post(async () =>
+    {
+        if (_player.RecordingPath != path) { return; } // schon anderweitig beendet
+        EndRecording();
+        ShowRecordedFile(path);
+        if (error is not null) { await ConfirmDialog.ShowMessageAsync(this, "Recording stopped", error); }
+    });
 
     private void Player_ConnectionLost() => Dispatcher.UIThread.Post(() =>
     {
@@ -701,6 +825,7 @@ public partial class MainWindow : Window
         _loadingSettings = true;
         AutostartCheck.IsChecked = Autostart.IsEnabled();
         AlwaysOnTopCheck.IsChecked = _settings.AlwaysOnTop;
+        AutoStopRecordingCheck.IsChecked = _settings.AutoStopRecording;
         Topmost = _settings.AlwaysOnTop;
         _loadingSettings = false;
         FillAutoplayCombo();
@@ -759,6 +884,12 @@ public partial class MainWindow : Window
     {
         if (_loadingSettings) { return; }
         Topmost = _settings.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+    }
+
+    private void AutoStopRecordingCheck_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) { return; }
+        _settings.AutoStopRecording = AutoStopRecordingCheck.IsChecked == true;
     }
 
     /// <summary>Geräte können inzwischen angesteckt oder entfernt worden sein (wie in der Windows-Fassung).</summary>

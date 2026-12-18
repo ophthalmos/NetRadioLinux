@@ -24,6 +24,9 @@ internal sealed class AppSettings
     /// <summary>Fenster immer im Vordergrund.</summary>
     public bool AlwaysOnTop { get; set; }
 
+    /// <summary>Aufnahme beim nächsten Titelwechsel beenden (und die Wiedergabe anhalten, wie in der Windows-Fassung).</summary>
+    public bool AutoStopRecording { get; set; }
+
     /// <summary>ALSA-Kennung des Ausgabegeräts (etwa „pulse“ oder „sysdefault:CARD=PCH“); „default“ folgt der Systemeinstellung.</summary>
     public string OutputDevice { get; set; } = Player.DefaultDevice;
 
