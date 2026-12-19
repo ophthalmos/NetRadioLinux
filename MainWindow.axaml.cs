@@ -23,6 +23,10 @@ namespace NetRadioLinux;
 public partial class MainWindow : Window
 {
     private static readonly TimeSpan PauseLimit = TimeSpan.FromSeconds(30); // Server trennen pausierte Verbindungen nach etwa 30 s
+    private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(10); // so lange ohne Daten: Verbindung gilt als abgebrochen
+    private static readonly int[] ReconnectDelays = [2, 5, 10, 20, 30]; // Sekunden bis zum nächsten Versuch, dann immer 30
+    private static readonly int[] AudioRetryDelays = [2, 3, 5, 10, 10]; // Tonausgabe beim Start (Autostart) noch nicht bereit
+    private const string ReconnectText = "◴ Trying to reconnect...";
     private const string FindStationsText = "Press <Ctrl+F> to find new radio stations."; // Wortlaut der Windows-Fassung
     private const int PlayerTab = 0, StationsTab = 1, HistoryTab = 2, SettingsTab = 3, HelpTab = 4, InfoTab = 5, SpectrumTab = 6, MiniPlayerTab = 7;
 
@@ -36,8 +40,8 @@ public partial class MainWindow : Window
     private bool _dragging;                   // Maus über die Schwelle bewegt: Zeile wird verschoben
     private Point _dragStart, _dragPoint;     // bezogen auf DropCanvas (deckt die Senderliste ab)
     private int _dropIndex = -1;              // Zielzeile: Einfügen vor dieser Zeile
-    private (StationItem Item, bool Url)? _pendingEdit;
-    private string? _updateUrl;               // gesetzt, sobald eine neuere Version gefunden ist: Knopf öffnet den Download // Klick auf die gewählte Zeile: beim Loslassen bearbeiten, wenn nicht gezogen
+    private (StationItem Item, bool Url)? _pendingEdit; // Klick auf die gewählte Zeile: beim Loslassen bearbeiten, wenn nicht gezogen
+    private string? _updateUrl;               // gesetzt, sobald eine neuere Version gefunden ist: Knopf öffnet den Download
     private readonly Stopwatch _playTime = new();
     private AppSettings _settings = new();
     private StationItem? _current;            // gewählter Sender (spielt, verbindet, pausiert oder gestoppt)
@@ -45,6 +49,8 @@ public partial class MainWindow : Window
     private string _infoBase = string.Empty;  // Formatzeile ohne Spielzeit
     private int _shownSeconds = -1;
     private DateTime? _pausedSince;
+    private DateTime? _stalledSince;          // seit wann der Sender keine Daten mehr liefert
+    private bool _connecting;                 // Verbindung wird (wieder) aufgebaut, noch kein Stream
     private string? _initError;
     private Mpris? _mpris;                    // Mediensteuerung des Desktops (nur unter Linux mit Sitzungsbus)
     private bool _closing;
@@ -83,6 +89,7 @@ public partial class MainWindow : Window
 
     private void Window_Opened(object? sender, EventArgs e)
     {
+        Opened -= Window_Opened; // Avalonia meldet Opened bei jedem Show(), also auch bei der Rückkehr aus dem MiniPlayer
         foreach (var item in StationStore.Load()) { _rows.Add(item); }
         StationGrid.ItemsSource = _rows;
         RefreshStationButtons();
@@ -102,9 +109,10 @@ public partial class MainWindow : Window
             InfoText.Text = _initError;
             SetStatus(_initError);
         }
-        else { SetStatus(FindStationsText); }
+        else { SetStatus(StartStatus); }
         UpdatePlayButton();
         LoadSettingsTab();
+        if (_initError is not null && _player.IsAvailable) { _ = RetryAudioAsync(); }
 
         // Sender beim Start: --play auf der Kommandozeile hat Vorrang vor „Autoplay“ (wie in der Windows-Fassung)
         var number = Program.StartStation ?? _settings.AutostartStation;
@@ -122,11 +130,40 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Statuszeile im Player- und Help-Tab: ein Fehler beim Start, sonst der Hinweis auf die Sendersuche.</summary>
+    private string StartStatus => _initError ?? (StationStore.LoadFailed ? "The station list could not be read (see NetRadio.log)." : FindStationsText);
+
+    /// <summary>Beim Autostart kann die Tonausgabe noch nicht bereit sein: eine halbe Minute lang erneut versuchen, dann den
+    /// inzwischen gewählten Sender (Autoplay) starten.</summary>
+    private async Task RetryAudioAsync()
+    {
+        foreach (var seconds in AudioRetryDelays)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+            if (_closing || _initError is null) { return; }
+            if (!SetOutputDevice()) { continue; }
+            if (_current is { IsValid: true } station) { _ = PlayStationAsync(station); }
+            return;
+        }
+    }
+
+    /// <summary>Tonausgabe auf dem eingestellten Gerät starten. false, wenn das nicht ging; der Fehler steht dann in der Anzeige.</summary>
+    private bool SetOutputDevice()
+    {
+        var before = _initError;
+        _initError = _player.ChangeDevice(_settings.OutputDevice);
+        if (_initError is not null) { InfoText.Text = _initError; }
+        else if (before is not null && InfoText.Text == before) { InfoText.Text = "-"; }
+        if (before is not null && StatusText.Text == before || _initError is not null && MainTabs.SelectedIndex == PlayerTab) { SetStatus(StartStatus); }
+        UpdatePlayButton();
+        return _initError is null;
+    }
+
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
         _closing = true;
         EndEdit(true);
-        if (_stationsChanged) { StationStore.Save(_rows); }
+        if (_stationsChanged) { _stationsChanged = !StationStore.Save(_rows); }
         AutosaveHistory();
         if (_mini?.IsVisible == true) { SaveMiniPosition(); } // Ende aus dem MiniPlayer heraus
         else { SavePosition(); }
@@ -160,12 +197,11 @@ public partial class MainWindow : Window
             case PlayerTab:
                 if (_stationsChanged)
                 {
-                    StationStore.Save(_rows);
-                    _stationsChanged = false;
+                    _stationsChanged = !StationStore.Save(_rows); // gescheitert: beim Beenden noch einmal versuchen
                     RefreshStationButtons();
                 }
                 SizeToContent = SizeToContent.WidthAndHeight; // der Player-Tab bestimmt die Fenstergröße
-                SetStatus(_initError ?? FindStationsText);
+                SetStatus(StartStatus);
                 break;
             case StationsTab:
                 SizeToContent = SizeToContent.Manual; // die anderen Tabs übernehmen die Größe des Player-Tabs
@@ -181,7 +217,7 @@ public partial class MainWindow : Window
                 break;
             case HelpTab:
                 SizeToContent = SizeToContent.Manual;
-                SetStatus(_initError ?? FindStationsText); // wie in der Windows-Fassung
+                SetStatus(StartStatus); // wie in der Windows-Fassung
                 break;
             case InfoTab:
                 SizeToContent = SizeToContent.Manual;
@@ -263,6 +299,7 @@ public partial class MainWindow : Window
                 else { SortHistoryNormal(); }
                 return true;
             case Key.F8 when MainTabs.SelectedIndex != SettingsTab: MainTabs.SelectedIndex = SettingsTab; return true;
+            case Key.F1: OpenHelpPdf(); return true; // wie in der Windows-Fassung
             case Key.F9: MainTabs.SelectedIndex = MainTabs.SelectedIndex == HelpTab ? PlayerTab : HelpTab; return true;
             case Key.F11: MainTabs.SelectedIndex = MainTabs.SelectedIndex == InfoTab ? PlayerTab : InfoTab; return true;
             case Key.F12: MainTabs.SelectedIndex = MainTabs.SelectedIndex == SpectrumTab ? PlayerTab : SpectrumTab; return true;
@@ -363,7 +400,9 @@ public partial class MainWindow : Window
 
     // ==== Player-Tab: Wiedergabe ====
 
-    private async Task PlayStationAsync(StationItem station)
+    /// <summary>Verbindet mit einem Sender. false nur, wenn die Verbindung scheiterte und kein neuerer Wunsch dazwischenkam.
+    /// Mit <paramref name="reconnect"/> (nach einem Abbruch) bleibt statt der Fehler „Trying to reconnect...“ stehen.</summary>
+    private async Task<bool> PlayStationAsync(StationItem station, bool reconnect = false)
     {
         var request = ++_playRequest;
         EndRecording(); // ein anderer Sender oder Neustart beendet die Aufnahme
@@ -372,30 +411,36 @@ public partial class MainWindow : Window
         _totalPlayed += _playTime.Elapsed;
         _playTime.Reset();
         _pausedSince = null;
+        _stalledSince = null;
+        _connecting = false;
         _lastTagText = null;
         ClearLevels();
         Spectrum.Clear();
         StationText.Text = station.LongName;
         TitleText.Text = "-";
         ShowUrlLine(station.Url);
-        if (_initError is not null)
+        if (_initError is not null && !SetOutputDevice()) // Tonausgabe war nicht bereit: neuer Versuch
         {
-            InfoText.Text = _initError;
-            return;
+            SetMiniSong(_initError);
+            return false;
         }
-        InfoText.Text = "⌛ Connecting...";
+        _connecting = true;
+        InfoText.Text = reconnect ? ReconnectText : "⌛ Connecting...";
         SetMiniSong(InfoText.Text);
         UpdatePlayButton();
 
         var error = await _player.PlayAsync(station.Url);
-        if (request != _playRequest) { return; } // inzwischen anderer Sender, Neustart oder Stopp
+        if (request != _playRequest) { return true; } // inzwischen anderer Sender, Neustart oder Stopp
         if (error is not null)
         {
+            if (reconnect) { return false; } // die Anzeige bleibt, der nächste Versuch folgt
+            _connecting = false;
             InfoText.Text = error;
             SetMiniSong(error);
             UpdatePlayButton();
-            return;
+            return false;
         }
+        _connecting = false;
         var tags = _player.Tags;
         _infoBase = tags is null ? string.Empty : FormatChannelInfo(tags);
         _shownSeconds = -1;
@@ -404,6 +449,7 @@ public partial class MainWindow : Window
         ShowTitle();
         _levelTimer.Start();
         UpdatePlayButton();
+        return true;
     }
 
     private void PlayPause()
@@ -439,7 +485,7 @@ public partial class MainWindow : Window
 
     private void PlayNumber(int number)
     {
-        if (number > _rows.Count || !_rows[number - 1].IsValid) { return; }
+        if (number < 1 || number > Math.Min(_rows.Count, StationStore.MaxStations) || !_rows[number - 1].IsValid) { return; }
         var station = _rows[number - 1];
         if (station != _current || !_player.HasStream) { _ = PlayStationAsync(station); }
     }
@@ -453,6 +499,9 @@ public partial class MainWindow : Window
         _levelTimer.Stop();
         _playTime.Stop();
         _pausedSince = null;
+        _stalledSince = null;
+        if (_connecting) { InfoText.Text = "-"; } // „Connecting...“ nicht stehen lassen
+        _connecting = false;
         ClearLevels();
         Spectrum.Clear();
         TitleText.Text = "-";
@@ -465,6 +514,14 @@ public partial class MainWindow : Window
         if (_pausedSince is { } since && DateTime.UtcNow - since > PauseLimit)
         {
             StopStream(); // dem Abbruch durch den Server zuvorkommen
+            return;
+        }
+        // Keine Daten mehr, ohne dass die Verbindung endet (Standby, WLAN-Wechsel): BASS meldet das nicht
+        _stalledSince = _player.IsStalled ? _stalledSince ?? DateTime.UtcNow : null;
+        if (DateTime.UtcNow - _stalledSince > StallLimit)
+        {
+            Log.Write("Sender liefert keine Daten mehr");
+            HandleConnectionLost();
             return;
         }
         if (_player.IsPlaying)
@@ -586,10 +643,16 @@ public partial class MainWindow : Window
         mpris.VolumeRequested += volume => SetVolume((int)Math.Round(volume * 100));
         mpris.RaiseRequested += () =>
         {
-            if (_mini?.IsVisible == true) { _mini.Activate(); }
+            if (_mini?.IsVisible == true)
+            {
+                if (_mini.WindowState == WindowState.Minimized) { _mini.WindowState = WindowState.Normal; }
+                _mini.Activate();
+            }
             else { ShowMainWindow(MainTabs.SelectedIndex); }
         };
         mpris.QuitRequested += Close;
+        mpris.StationRequested += PlayNumber; // zweiter Programmstart mit --play bzw. --mini
+        mpris.MiniPlayerRequested += () => { if (_mini?.IsVisible != true && OwnedWindows.Count == 0) { MainTabs.SelectedIndex = PlayerTab; ShowMiniPlayer(); } };
         _mpris = mpris;
         UpdateMpris();
     }
@@ -632,7 +695,7 @@ public partial class MainWindow : Window
         if (!_player.IsPlaying || _current is null) { return; }
         if (_player.RecordingExtension is not { } extension)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Format not supported", "Recording is only available for MP3 and AAC streams.");
+            await ShowMessageAsync("Format not supported", "Recording is only available for MP3 and AAC streams.");
             return;
         }
         string? error;
@@ -640,7 +703,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = ex.Message; }
         if (error is not null)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Recording failed", error);
+            await ShowMessageAsync("Recording failed", error);
             return;
         }
         _recordedFile = null;
@@ -743,7 +806,7 @@ public partial class MainWindow : Window
             Log.Write("Update-Prüfung: " + ex.Message);
             AppVersionText.Text = CurrentVersionText;
             if (automatic) { return; } // beim nächsten Start erneut versuchen
-            await ConfirmDialog.ShowMessageAsync(this, "Check for updates", ex is OperationCanceledException
+            await ShowMessageAsync("Check for updates", ex is OperationCanceledException
                 ? "www.netradio.info does not respond." : "No update information available.\n" + ex.Message);
             return;
         }
@@ -752,7 +815,7 @@ public partial class MainWindow : Window
         {
             AppVersionText.Text = CurrentVersionText;
             if (automatic) { return; }
-            await ConfirmDialog.ShowMessageAsync(this, "Check for updates", "No update information available.");
+            await ShowMessageAsync("Check for updates", "No update information available.");
             return;
         }
         Log.Write($"Update-Prüfung{(automatic ? " (automatisch)" : "")}: {info.Version.ToString(3)} verfügbar, installiert {UpdateCheck.CurrentVersion.ToString(3)}");
@@ -774,6 +837,17 @@ public partial class MainWindow : Window
     {
         try { await Launcher.LaunchUriAsync(new Uri(url)); }
         catch (Exception ex) { Log.Write($"Link {url}: {ex.Message}"); }
+    }
+
+    private void HelpPdfButton_Click(object? sender, RoutedEventArgs e) => OpenHelpPdf();
+
+    /// <summary>Häufige Fragen (NetRadio.pdf neben dem Programm) im PDF-Betrachter öffnen; fehlt die Datei, die Fassung auf GitHub.</summary>
+    private async void OpenHelpPdf()
+    {
+        var file = new FileInfo(Path.Combine(AppContext.BaseDirectory, "NetRadio.pdf"));
+        try { if (file.Exists && await Launcher.LaunchFileInfoAsync(file)) { return; } }
+        catch (Exception ex) { Log.Write($"{file.Name}: {ex.Message}"); }
+        OpenLink("https://github.com/ophthalmos/NetRadioLinux/blob/main/help/NetRadio.pdf");
     }
 
     private void GplLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.gnu.org/licenses/gpl-3.0.html");
@@ -862,6 +936,7 @@ public partial class MainWindow : Window
         }
         Opacity = 1;
         Show();
+        if (WindowState == WindowState.Minimized) { WindowState = WindowState.Normal; }
         Activate();
         MainTabs.SelectedIndex = tab;
     }
@@ -935,10 +1010,12 @@ public partial class MainWindow : Window
         if (_player.RecordingPath != path) { return; } // schon anderweitig beendet
         EndRecording();
         ShowRecordedFile(path);
-        if (error is not null) { await ConfirmDialog.ShowMessageAsync(this, "Recording stopped", error); }
+        if (error is not null) { await ShowMessageAsync("Recording stopped", error); }
     });
 
-    private void Player_ConnectionLost() => Dispatcher.UIThread.Post(() =>
+    private void Player_ConnectionLost() => Dispatcher.UIThread.Post(HandleConnectionLost);
+
+    private void HandleConnectionLost()
     {
         if (!_player.HasStream || _current is null) { return; }
         if (_player.IsPaused)
@@ -947,11 +1024,28 @@ public partial class MainWindow : Window
             return;
         }
         StopStream();
-        InfoText.Text = "◴ Trying to reconnect...";
-        SetMiniSong(InfoText.Text);
-        var station = _current;
-        DispatcherTimer.RunOnce(() => { if (_current == station && !_player.HasStream) { _ = PlayStationAsync(station); } }, TimeSpan.FromSeconds(2));
-    });
+        _ = ReconnectAsync(_current);
+    }
+
+    /// <summary>Verbindet nach einem Abbruch immer wieder neu, bis es gelingt oder der Benutzer etwas anderes wählt (Play, Stopp
+    /// über die Mediensteuerung oder ein anderer Sender).</summary>
+    private async Task ReconnectAsync(StationItem station)
+    {
+        _connecting = true;
+        InfoText.Text = ReconnectText;
+        SetMiniSong(ReconnectText);
+        for (var attempt = 0; ; attempt++)
+        {
+            var request = _playRequest;
+            await Task.Delay(TimeSpan.FromSeconds(ReconnectDelays[Math.Min(attempt, ReconnectDelays.Length - 1)]));
+            if (_closing || request != _playRequest || _current != station || !station.IsValid) { return; }
+            if (await PlayStationAsync(station, reconnect: true)) { return; }
+        }
+    }
+
+    /// <summary>Meldung über dem gerade sichtbaren Fenster: Über dem verborgenen Hauptfenster (MiniPlayer) kann kein Dialog öffnen.</summary>
+    private Task ShowMessageAsync(string heading, string message) =>
+        ConfirmDialog.ShowMessageAsync(_mini?.IsVisible == true ? _mini : this, heading, message);
 
     // ==== Stations-Tab ====
 
@@ -1314,7 +1408,7 @@ public partial class MainWindow : Window
         target ??= StationGrid.SelectedItem as StationItem;
         if (target is null)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Target not selected!", "Select a row in the station list first.");
+            await ShowMessageAsync("Target not selected!", "Select a row in the station list first.");
             return;
         }
         ShowInStationList(target, edit: false);
@@ -1441,15 +1535,9 @@ public partial class MainWindow : Window
             || choice.Value.Equals(_settings.OutputDevice, StringComparison.OrdinalIgnoreCase)) { return; }
         _settings.OutputDevice = choice.Value;
         Log.Write("Ausgabegerät gewählt: " + choice.Value);
-        if (_initError is not null) { return; }
-        var resume = _player.HasStream ? _current : null;
+        var resume = _player.HasStream || _connecting ? _current : null;
         StopStream();
-        if (_player.ChangeDevice(choice.Value) is { } error)
-        {
-            _initError = error;
-            InfoText.Text = error;
-        }
-        else if (resume is not null) { _ = PlayStationAsync(resume); }
+        if (SetOutputDevice() && resume is not null) { _ = PlayStationAsync(resume); }
         UpdateSettingsStatus();
     }
 
@@ -1521,7 +1609,7 @@ public partial class MainWindow : Window
         if (_history.Count == 0) { return; }
         if (!StorageProvider.CanSave)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Export to CSV", "No file dialog is available on this system.");
+            await ShowMessageAsync("Export to CSV", "No file dialog is available on this system.");
             return;
         }
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -1537,7 +1625,7 @@ public partial class MainWindow : Window
         try { HistoryFiles.Write(path, _history); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Export to CSV", ex.Message);
+            await ShowMessageAsync("Export to CSV", ex.Message);
         }
         UpdateHistoryButtons();
     }
@@ -1554,7 +1642,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Delete all files", ex.Message);
+            await ShowMessageAsync("Delete all files", ex.Message);
         }
         UpdateHistoryButtons();
     }
@@ -1563,7 +1651,7 @@ public partial class MainWindow : Window
     {
         if (!StorageProvider.CanOpen)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Load history", "No file dialog is available on this system.");
+            await ShowMessageAsync("Load history", "No file dialog is available on this system.");
             return;
         }
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -1584,7 +1672,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await ConfirmDialog.ShowMessageAsync(this, "Load history", ex.Message);
+            await ShowMessageAsync("Load history", ex.Message);
         }
         UpdateHistoryButtons();
         UpdateHistoryStatus();

@@ -10,13 +10,14 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Title>NetRadio</Title>
     <Description>NetRadio für Linux</Description>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Copyright>(c) 2026 by W. Happe, GPL v3</Copyright>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
     <!-- Ohne ICU: Die Bibliothek heißt je nach Distribution anders (libicu72, libicu74, libicu78 …), und das Programm ist
          nur englisch. Datumsangaben werden ohnehin mit festen Formaten geschrieben. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
 
   <ItemGroup>
@@ -57,6 +58,11 @@
     <AvaloniaResource Include="..\NetRadio\img\18_info.png" Link="Assets\18_info.png" />
     <AvaloniaResource Include="..\NetRadio\img\18_settings.png" Link="Assets\18_settings.png" />
     <AvaloniaResource Include="..\NetRadio\img\donate.png" Link="Assets\donate.png" />
+  </ItemGroup>
+
+  <!-- Häufige Fragen (FAQ) für Linux, erzeugt aus help\NetRadio.html; liegt neben dem Programm und wird vom Help-Tab geöffnet -->
+  <ItemGroup>
+    <None Include="help\NetRadio.pdf" Link="NetRadio.pdf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- BASS für Linux (x86_64) von un4seen.com: libbass.so und Plugins wie libbass_aac.so, landen neben dem Programm -->

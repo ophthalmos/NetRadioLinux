@@ -24,8 +24,10 @@ internal sealed class Player : IDisposable
     private readonly DOWNLOADPROC _download;
 
     private IntPtr _agent;
+    private bool _available;   // libbass.so geladen und passend
     private bool _initialized;
     private int _stream;
+    private int _streamRequest; // Abspielwunsch, zu dem _stream gehört (steht bei OnDownload in user)
     private int _request; // zählt Abspielwünsche hoch; ein überholter Stream wird nach dem Öffnen gleich wieder freigegeben
     private float _volume = 0.8f;
 
@@ -54,6 +56,9 @@ internal sealed class Player : IDisposable
 
     /// <summary>Der Stream spielt oder füllt gerade seinen Puffer nach.</summary>
     public bool IsPlaying => _stream != 0 && Bass.BASS_ChannelIsActive(_stream) is BASSActive.BASS_ACTIVE_PLAYING or BASSActive.BASS_ACTIVE_STALLED;
+
+    /// <summary>Der Puffer ist leer, der Sender liefert gerade nichts.</summary>
+    public bool IsStalled => _stream != 0 && Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_STALLED;
 
     public bool IsPaused => _stream != 0 && Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PAUSED;
 
@@ -97,13 +102,13 @@ internal sealed class Player : IDisposable
     /// <summary>BASS-Gerätenummer zu einer gespeicherten Kennung; -1 (Standardgerät), wenn es das Gerät nicht mehr gibt.</summary>
     private static int DeviceNumber(string? id) => IsDefault(id) ? -1 : GetDevices().FirstOrDefault(d => d.Id == id)?.Number ?? -1;
 
-    /// <summary>Wechselt das Ausgabegerät. Ein laufender Sender wird dabei beendet; der Aufrufer startet ihn neu.
-    /// Liefert null oder einen Fehlertext.</summary>
+    /// <summary>Wechselt das Ausgabegerät (auch als neuer Versuch, wenn die Tonausgabe bisher nicht bereit war). Ein laufender
+    /// Sender wird dabei beendet; der Aufrufer startet ihn neu. Liefert null oder einen Fehlertext.</summary>
     public string? ChangeDevice(string id)
     {
-        if (!_initialized) { return "BASS is not initialized."; }
+        if (!_available) { return MissingLibrary; }
         Stop();
-        Bass.BASS_Free();
+        if (_initialized) { Bass.BASS_Free(); }
         _initialized = false;
         return InitDevice(id); // die Plugins bleiben über BASS_Free hinweg geladen
     }
@@ -144,6 +149,11 @@ internal sealed class Player : IDisposable
         }
     }
 
+    private const string MissingLibrary = "The BASS library (libbass.so) is missing.";
+
+    /// <summary>false, wenn libbass.so fehlt oder nicht passt; dann hilft kein neuer Versuch.</summary>
+    public bool IsAvailable => _available;
+
     /// <summary>Initialisiert BASS und lädt die vorhandenen Plugins. Liefert null oder einen Fehlertext.</summary>
     public string? Init(string? deviceName = null)
     {
@@ -156,8 +166,9 @@ internal sealed class Player : IDisposable
         catch (DllNotFoundException)
         {
             Log.Write("libbass.so fehlt in " + AppContext.BaseDirectory);
-            return "The BASS library (libbass.so) is missing.";
+            return MissingLibrary;
         }
+        _available = true;
 
         _agent = Marshal.StringToCoTaskMemUTF8($"NetRadio/{typeof(Player).Assembly.GetName().Version?.ToString(3)} (Linux)");
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_UNICODE, 1);
@@ -167,9 +178,8 @@ internal sealed class Player : IDisposable
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_TIMEOUT, 5000);
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_PLAYLIST, 1);
 
-        if (InitDevice(deviceName) is { } initError) { return initError; }
-        LoadPlugins();
-        return null;
+        LoadPlugins(); // braucht keine Tonausgabe; so sind sie auch da, wenn diese erst später bereit ist
+        return InitDevice(deviceName);
     }
 
     /// <summary>Lädt die Plugins einmal beim Start; sie bleiben auch über BASS_Free und einen Gerätewechsel hinweg geladen.</summary>
@@ -197,7 +207,7 @@ internal sealed class Player : IDisposable
         // BASS_ErrorGetCode gilt je Thread: im selben Thread abfragen, in dem der Stream geöffnet wurde
         var (handle, createError) = await Task.Run(() =>
         {
-            var h = Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, _download, IntPtr.Zero);
+            var h = Bass.BASS_StreamCreateURL(url, 0, BASSFlag.BASS_STREAM_STATUS, _download, request);
             return (h, h == 0 ? Bass.BASS_ErrorGetCode() : BASSError.BASS_OK);
         });
         if (request != _request) // während des Öffnens überholt
@@ -212,6 +222,7 @@ internal sealed class Player : IDisposable
         }
 
         _stream = handle;
+        _streamRequest = request;
         var tags = new StreamTags(url);
         Tags = tags;
         // Syncs vor dem ersten Auslesen setzen, sonst geht ein Titelwechsel dazwischen verloren
@@ -291,6 +302,7 @@ internal sealed class Player : IDisposable
     // Der Datenstrom wird unverändert gespeichert, wie er vom Sender kommt (DOWNLOADPROC im Download-Thread von BASS).
     private readonly object _recordLock = new();
     private FileStream? _recordFile;
+    private int _recordRequest; // nur Daten dieses Streams aufnehmen; ein überholter kann noch einige Sekunden lang liefern
     private byte[] _recordBuffer = [];
     private long _recordedBytes;
 
@@ -327,6 +339,7 @@ internal sealed class Player : IDisposable
             {
                 Interlocked.Exchange(ref _recordedBytes, 0);
                 _recordFile = file;
+                _recordRequest = _streamRequest;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -348,7 +361,7 @@ internal sealed class Player : IDisposable
         {
             if (_recordFile is null) { return path; }
             try { _recordFile.Dispose(); }
-            catch (IOException ex) { Log.Write("Aufnahme schließen: " + ex.Message); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { Log.Write("Aufnahme schließen: " + ex.Message); }
             _recordFile = null;
         }
         if (path is not null) { Log.Write($"Aufnahme beendet: {RecordedBytes} Bytes"); }
@@ -361,7 +374,7 @@ internal sealed class Player : IDisposable
         string? path, error = null;
         lock (_recordLock)
         {
-            if (_recordFile is null) { return; }
+            if (_recordFile is null || user != _recordRequest) { return; }
             path = _recordFile.Name;
             if (buffer != IntPtr.Zero)
             {
@@ -373,11 +386,12 @@ internal sealed class Player : IDisposable
                     Interlocked.Add(ref _recordedBytes, length);
                     return;
                 }
-                catch (IOException ex) { error = ex.Message; }
+                // ArgumentException: Datei zu groß für das Dateisystem (4 GB auf FAT32)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { error = ex.Message; }
             }
             // Download beendet (buffer == 0) oder Schreibfehler: Datei schließen, der UI-Thread räumt den Rest auf
             try { _recordFile.Dispose(); }
-            catch (IOException) { /* schon gemeldet oder unerheblich */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { /* schon gemeldet oder unerheblich */ }
             _recordFile = null;
         }
         Log.Write(error is null ? "Aufnahme beendet: Download zu Ende" : "Aufnahme abgebrochen: " + error);

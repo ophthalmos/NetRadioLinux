@@ -144,6 +144,9 @@ internal static class StationStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // Umlaute lesbar speichern
     };
 
+    /// <summary>Die Datei war beim Start nicht lesbar: vor dem ersten Speichern als „.bak“ beiseitelegen, nicht überschreiben.</summary>
+    public static bool LoadFailed { get; private set; }
+
     public static string FilePath => Path.Combine(Log.ConfigDirectory, "NetRadio.stations.json");
 
     public static List<StationItem> Load()
@@ -164,26 +167,30 @@ internal static class StationStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             Log.Write("Senderliste nicht lesbar: " + ex.Message);
+            LoadFailed = true;
             stations = [];
         }
-        var items = stations.OrderBy(s => s.Number).Select((s, i) => new StationItem(i + 1, s.Name?.Trim() ?? string.Empty, s.Url?.Trim() ?? string.Empty)).ToList();
+        var items = stations.OfType<Station>().OrderBy(s => s.Number).Select((s, i) => new StationItem(i + 1, s.Name?.Trim() ?? string.Empty, s.Url?.Trim() ?? string.Empty)).ToList();
         while (items.Count < MaxStations) { items.Add(new StationItem(items.Count + 1, string.Empty, string.Empty)); }
         return items;
     }
 
-    /// <summary>Speichert alle Zeilen; leere Zeilen am Ende entfallen.</summary>
-    public static void Save(IEnumerable<StationItem> items)
+    /// <summary>Speichert alle Zeilen; leere Zeilen am Ende entfallen. false, wenn die Datei nicht geschrieben werden konnte.</summary>
+    public static bool Save(IEnumerable<StationItem> items)
     {
         var list = items.Select(i => i.ToStation()).ToList();
         while (list.Count > 0 && string.IsNullOrWhiteSpace(list[^1].Name) && string.IsNullOrWhiteSpace(list[^1].Url)) { list.RemoveAt(list.Count - 1); }
         try
         {
-            Directory.CreateDirectory(Log.ConfigDirectory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(list, Options));
+            if (LoadFailed && File.Exists(FilePath)) { File.Move(FilePath, FilePath + ".bak", true); }
+            LoadFailed = false;
+            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(list, Options));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Write("Senderliste nicht gespeichert: " + ex.Message);
+            return false;
         }
     }
 

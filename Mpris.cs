@@ -18,6 +18,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
     private const string RootInterface = "org.mpris.MediaPlayer2";
     private const string PlayerInterface = "org.mpris.MediaPlayer2.Player";
     private const string PropertiesInterface = "org.freedesktop.DBus.Properties";
+    private const string AppInterface = "info.netradio.NetRadio"; // eigene Befehle eines zweiten Programmstarts
     private const string BusName = "org.mpris.MediaPlayer2.netradio";
     private const string NoTrack = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
     private const string IconPath = "/usr/share/icons/hicolor/256x256/apps/netradio.png";
@@ -85,6 +86,8 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
     public event Action? RaiseRequested;
     public event Action? QuitRequested;
     public event Action<double>? VolumeRequested;
+    public event Action<int>? StationRequested;
+    public event Action? MiniPlayerRequested;
 
     public string Path => ObjectPathText;
 
@@ -118,6 +121,31 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
             connection?.Dispose();
             return null;
         }
+    }
+
+    /// <summary>Befehl an ein schon laufendes NetRadio schicken (zweiter Programmstart): Sender spielen, MiniPlayer zeigen oder
+    /// das Fenster nach vorn holen. false, wenn es (noch) nicht erreichbar ist.</summary>
+    public static async Task<bool> CallRunningAsync(int? station, bool mini)
+    {
+        if (!OperatingSystem.IsLinux() || DBusAddress.Session is not { Length: > 0 } address) { return false; }
+        try
+        {
+            using var connection = new DBusConnection(address);
+            await connection.ConnectAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            if (station is { } number) { await CallAsync(AppInterface, "PlayStation", number).ConfigureAwait(false); }
+            if (mini) { await CallAsync(AppInterface, "ShowMiniPlayer", null).ConfigureAwait(false); }
+            else if (station is null) { await CallAsync(RootInterface, "Raise", null).ConfigureAwait(false); }
+            return true;
+
+            Task CallAsync(string iface, string member, int? argument)
+            {
+                using var writer = connection.GetMessageWriter();
+                writer.WriteMethodCallHeader(BusName, ObjectPathText, iface, member, argument is null ? null : "i", MessageFlags.NoAutoStart);
+                if (argument is { } value) { writer.WriteInt32(value); }
+                return connection.CallMethodAsync(writer.CreateMessage()).WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (Exception) { return false; }
     }
 
     public void Dispose() => _connection.Dispose();
@@ -259,6 +287,10 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
                 }
             case (RootInterface, "Raise"): return Command(context, RaiseRequested);
             case (RootInterface, "Quit"): return Command(context, QuitRequested);
+            case (AppInterface, "PlayStation"):
+                var number = request.GetBodyReader().ReadInt32();
+                return Command(context, () => StationRequested?.Invoke(number));
+            case (AppInterface, "ShowMiniPlayer"): return Command(context, MiniPlayerRequested);
             case (PlayerInterface, "Play"): return Command(context, PlayRequested);
             case (PlayerInterface, "Pause"): return Command(context, PauseRequested);
             case (PlayerInterface, "PlayPause"): return Command(context, PlayPauseRequested);

@@ -1,3 +1,9 @@
 <Solution>
-  <Project Path="NetRadioLinux.csproj" />
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="NetRadioLinux.csproj">
+    <Platform Solution="Release|*" Project="x64" />
+  </Project>
 </Solution>

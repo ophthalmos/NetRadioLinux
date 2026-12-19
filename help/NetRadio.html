@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- Vorlage der FAQ für Linux. NetRadio.pdf daraus unter Windows neu erzeugen (im Ordner help, Pfade anpassen):
+     msedge --headless --no-pdf-header-footer --print-to-pdf=<Ordner>\NetRadio.pdf <Ordner>\NetRadio.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetRadio for Linux: Frequently Asked Questions (FAQ)</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; height: 296mm; display: flex; flex-direction: column; font: 10.8pt/1.36 Calibri, Carlito, sans-serif; color: #000; }
+  header { margin-top: 12mm; padding: 5mm 24mm; background: #4F81BD; color: #fff; }
+  h1 { margin: 0; font-size: 20pt; font-weight: normal; text-align: center; }
+  main { flex: 1; padding: 5mm 24mm 0; }
+  h2 { margin: 3.6mm 0 0.8mm; font-size: 10.8pt; }
+  p { margin: 0 0 0.6mm; }
+  code { font: 9.6pt Consolas, "DejaVu Sans Mono", monospace; }
+  table { border-collapse: collapse; margin: 0.6mm 0; }
+  td { padding: 0 6mm 0 0; vertical-align: baseline; }
+  a { color: #0563C1; }
+  footer { padding: 2mm; border-top: 4mm solid #4F81BD; margin-bottom: 8mm; text-align: center; font-size: 9.5pt; }
+</style>
+</head>
+<body>
+<header><h1>NetRadio for Linux: Frequently Asked Questions (FAQ)</h1></header>
+<main>
+  <h2>How do I find my favorite station?</h2>
+  <p>Press Ctrl+F and enter the name or part of the name. The program searches the Internet database
+  <a href="https://www.radio-browser.info/">www.radio-browser.info</a>. Select a station and click “Accept” to save its name and
+  streaming URL to your station list.</p>
+
+  <h2>How can I use my own text for a station button?</h2>
+  <p>The station name in the “Stations” tab is also used for the button. Text within square brackets is hidden on the button. With a
+  vertical line (pipe symbol) inside the brackets you can enter two alternatives: the button text before it and the display text after
+  it. Curly brackets work as well.</p>
+  <table>
+    <tr><td>Example:</td><td><code>Radio [1|One live]</code></td></tr>
+    <tr><td>Button text:</td><td><code>Radio 1</code></td></tr>
+    <tr><td>Display text:</td><td><code>Radio One live</code></td></tr>
+  </table>
+
+  <h2>How do I record a station, and where are the recordings?</h2>
+  <p>Click the microphone button or press Insert to start, and again to stop. Recordings are saved to your Downloads folder. MP3 and AAC
+  streams are saved unchanged; other formats (Ogg, Opus, FLAC) cannot be recorded.</p>
+
+  <h2>Can I control NetRadio with the media keys of my keyboard?</h2>
+  <p>Yes, if your desktop supports the MPRIS standard, as Cinnamon, GNOME and KDE Plasma do. Play/Pause and Stop control the
+  current station, Next and Previous switch between your stations. The current song also appears in the media controls of your desktop.</p>
+
+  <h2>Which output device should I choose?</h2>
+  <p>Usually “Default”: NetRadio then uses the output device selected in the sound settings of your system. If a device you chose is no
+  longer available, for example an unplugged headset, NetRadio also uses the default device.</p>
+
+  <h2>Can I start NetRadio with command line options?</h2>
+  <table>
+    <tr><td><code>netradio --play 3</code></td><td>starts playing station 3 (1 to 25)</td></tr>
+    <tr><td><code>netradio --mini</code></td><td>starts the miniplayer (short form: <code>-m</code>)</td></tr>
+  </table>
+
+  <h2>Where are my stations stored? Can I copy them from NetRadio for Windows?</h2>
+  <p>Stations, settings and song histories are stored in <code>~/.config/NetRadio</code>. To copy your stations from Windows, close
+  NetRadio and copy the file <code>NetRadio.stations.json</code> from <code>%APPDATA%\NetRadio</code> to this folder.</p>
+
+  <h2>How do I update or remove NetRadio?</h2>
+  <p>“Check for updates” in the Info tab shows whether a new version is available. Download the package and install it over the existing
+  version; your stations and settings are kept.</p>
+  <table>
+    <tr><td>Install or update:</td><td><code>sudo apt install ./netradio_amd64.deb</code></td></tr>
+    <tr><td>Remove:</td><td><code>sudo apt remove netradio</code></td></tr>
+  </table>
+</main>
+<footer>NetRadio for Linux, Copyright 2026, W. Happe, <a href="https://www.netradio.info/app/">www.netradio.info/app</a></footer>
+</body>
+</html>

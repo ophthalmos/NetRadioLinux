@@ -25,6 +25,11 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("UNHANDLED: " + e.ExceptionObject);
         StartStation = ParseStartStation(args);
         StartMini = Array.Exists(args, a => a is "-m" or "--mini");
+        if (!SingleInstance.TryAcquire()) // vor Log.Start, sonst verschöbe der zweite Start das Protokoll des laufenden Programms
+        {
+            SingleInstance.NotifyRunning(StartStation, StartMini);
+            return;
+        }
         Log.Start();
         // Beim Abmelden oder Herunterfahren beendet Linux Programme mit SIGTERM. Statt sofort zu enden, das Hauptfenster
         // schließen, damit Senderliste, Einstellungen und Titelprotokoll wie beim normalen Beenden gespeichert werden.

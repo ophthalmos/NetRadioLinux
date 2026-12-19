@@ -80,8 +80,7 @@ internal sealed class AppSettings
     {
         try
         {
-            Directory.CreateDirectory(Log.ConfigDirectory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
+            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
