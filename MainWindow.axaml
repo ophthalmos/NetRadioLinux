@@ -570,7 +570,7 @@
               <TextBlock Grid.Row="1" Text="Project Website:" />
               <Button Grid.Row="1" Grid.Column="1" Classes="link" Content="www.netradio.info/app" Click="HomepageLink_Click" />
               <TextBlock Grid.Row="2" Text="Open Source:" />
-              <Button Grid.Row="2" Grid.Column="1" Classes="link" Content="github.com/ophthalmos/NetRadio" Click="GitHubLink_Click" />
+              <Button Grid.Row="2" Grid.Column="1" Classes="link" Content="github.com/ophthalmos/NetRadioLinux" Click="GitHubLink_Click" />
               <TextBlock Grid.Row="3" Text="Author/Copyright:" />
               <TextBlock Grid.Row="3" Grid.Column="1" Text="Wilhelm Happe, Kiel, Germany" />
             </Grid>

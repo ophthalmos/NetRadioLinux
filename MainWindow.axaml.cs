@@ -782,7 +782,7 @@ public partial class MainWindow : Window
 
     private void HomepageLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.netradio.info/app/");
 
-    private void GitHubLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://github.com/ophthalmos/NetRadio");
+    private void GitHubLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://github.com/ophthalmos/NetRadioLinux");
 
     private void Un4seenLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.un4seen.com/");
 
