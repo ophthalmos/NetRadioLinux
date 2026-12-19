@@ -822,8 +822,8 @@ public partial class MainWindow : Window
         _settings.LastUpdateCheck = DateTime.UtcNow;
         if (info.Version.CompareTo(UpdateCheck.CurrentVersion) > 0)
         {
-            // Der Link der Update-Datei führt zum Debian-Paket; im AppImage deshalb die Seite mit allen Downloads öffnen
-            _updateUrl = (AppImage.FilePath is null ? info.DownloadUrl : null) ?? "https://www.netradio.info/app/#linux";
+            // Der Link der Update-Datei führt zum Debian-Paket; sonst (RPM, AppImage) die Seite mit allen Downloads öffnen
+            _updateUrl = (UpdateCheck.IsDebianPackage ? info.DownloadUrl : null) ?? "https://www.netradio.info/app/#linux";
             AppVersionText.Text = "Update available: v" + info.Version.ToString(3);
             UpdateButton.Content = "Download";
             UpdateButton.Classes.Add("accent");

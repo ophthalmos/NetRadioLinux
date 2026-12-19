@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading;
@@ -16,6 +17,10 @@ internal static class UpdateCheck
 
     /// <summary>Version und Download-Adresse aus der XML-Datei.</summary>
     public sealed record Info(Version Version, string? DownloadUrl);
+
+    /// <summary>Läuft das installierte Debian-Paket? (Das RPM-Paket nutzt denselben Ordner, steht aber nicht in der dpkg-Datenbank.)</summary>
+    public static bool IsDebianPackage { get; } =
+        AppContext.BaseDirectory.StartsWith("/opt/netradio/", StringComparison.Ordinal) && File.Exists("/var/lib/dpkg/info/netradio.list");
 
     public static Version CurrentVersion => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
 

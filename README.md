@@ -10,19 +10,18 @@ NetRadio for Linux is a compact, free internet radio player that keeps your 25 f
 
 ## Installation
 
-Both downloads (64-bit) are available at [www.netradio.info/app](https://www.netradio.info/app/#linux).
+The packages (64-bit) are available at [www.netradio.info/app](https://www.netradio.info/app/#linux).
 
-**Debian package** – recommended for Ubuntu, Linux Mint, Debian and related distributions:
+**Debian package** – for Ubuntu, Linux Mint, Debian and related distributions:
 
 ```sh
 sudo apt install ./netradio_amd64.deb
 ```
 
-**AppImage** – for other distributions such as Fedora, openSUSE or Arch. No installation required; make the file executable and run it:
+**RPM package** – for Fedora:
 
 ```sh
-chmod +x NetRadio-x64.AppImage
-./NetRadio-x64.AppImage
+sudo dnf install ./netradio_x64.rpm
 ```
 
 ## Building
@@ -35,6 +34,8 @@ chmod +x NetRadio-x64.AppImage
 dotnet publish NetRadioLinux.csproj -c Release -r linux-x64 --self-contained -o bin/publish/linux-x64
 sh packaging/build-deb.sh
 ```
+
+To build the RPM package, install `rpmbuild` (Ubuntu: `rpm`, Fedora: `rpm-build`) and run `sh packaging/build-rpm.sh`.
 
 To build the AppImage, install `squashfs-tools`, save [runtime-x86_64](https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64) to `lib/appimage` and run `sh packaging/build-appimage.sh`.
 
