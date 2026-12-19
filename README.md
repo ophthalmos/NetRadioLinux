@@ -13,7 +13,7 @@ NetRadio for Linux is a compact, free internet radio player that keeps your 25 f
 The Debian package (64-bit, for Ubuntu, Linux Mint and other Debian-based distributions) is available at [www.netradio.info/app](https://www.netradio.info/app/). Install it with:
 
 ```sh
-sudo apt install ./netradio_*_amd64.deb
+sudo apt install ./netradio_amd64.deb
 ```
 
 ## Building
