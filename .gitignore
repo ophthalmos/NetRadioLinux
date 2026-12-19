@@ -6,5 +6,8 @@ obj/
 # BASS ist nicht quelloffen (wie bass.dll in der Windows-Fassung nicht im Repository)
 /lib/**/*.so
 
+# Startteil für das AppImage, wird beim Bauen gebraucht (siehe packaging/build-appimage.sh)
+/lib/appimage/
+
 # lokale Notizen
 /CLAUDE.local.md

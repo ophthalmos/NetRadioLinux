@@ -21,7 +21,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
     private const string AppInterface = "info.netradio.NetRadio"; // eigene Befehle eines zweiten Programmstarts
     private const string BusName = "org.mpris.MediaPlayer2.netradio";
     private const string NoTrack = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
-    private const string IconPath = "/usr/share/icons/hicolor/256x256/apps/netradio.png";
+    private static readonly string IconPath = AppImage.Root + "/usr/share/icons/hicolor/256x256/apps/netradio.png"; // Root ist außerhalb eines AppImages null
 
     /// <summary>Was die Mediensteuerung zeigt. Status: „Playing“, „Paused“ oder „Stopped“; Title ist der Songtitel aus den
     /// Stream-Metadaten (null, solange keiner da ist).</summary>
@@ -194,7 +194,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
         metadata.Add("xesam:title", state.Title ?? state.Station);
         if (state.Title is not null) { metadata.Add("xesam:artist", VariantValue.Array(new[] { state.Station })); }
         if (state.Url is not null) { metadata.Add("xesam:url", state.Url); }
-        if (File.Exists(IconPath)) { metadata.Add("mpris:artUrl", "file://" + IconPath); }
+        if (File.Exists(IconPath)) { metadata.Add("mpris:artUrl", new Uri(IconPath).AbsoluteUri); }
         return metadata;
     }
 

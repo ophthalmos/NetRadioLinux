@@ -822,7 +822,8 @@ public partial class MainWindow : Window
         _settings.LastUpdateCheck = DateTime.UtcNow;
         if (info.Version.CompareTo(UpdateCheck.CurrentVersion) > 0)
         {
-            _updateUrl = info.DownloadUrl ?? "https://www.netradio.info/app/";
+            // Der Link der Update-Datei führt zum Debian-Paket; im AppImage deshalb die Seite mit allen Downloads öffnen
+            _updateUrl = (AppImage.FilePath is null ? info.DownloadUrl : null) ?? "https://www.netradio.info/app/#linux";
             AppVersionText.Text = "Update available: v" + info.Version.ToString(3);
             UpdateButton.Content = "Download";
             UpdateButton.Classes.Add("accent");
@@ -854,7 +855,7 @@ public partial class MainWindow : Window
 
     private void DonateLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.paypal.com/donate/?hosted_button_id=3HRQZCUW37BQ6");
 
-    private void HomepageLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.netradio.info/app/");
+    private void HomepageLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://www.netradio.info/app/#linux");
 
     private void GitHubLink_Click(object? sender, RoutedEventArgs e) => OpenLink("https://github.com/ophthalmos/NetRadioLinux");
 

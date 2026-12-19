@@ -18,15 +18,15 @@ internal static class Autostart
         }
     }
 
-    /// <summary>Aufruf für den Eintrag: aus dem Debian-Paket schlicht „netradio“, sonst der volle Pfad des Programms.</summary>
+    /// <summary>Aufruf für den Eintrag: aus dem Debian-Paket schlicht „netradio“, aus dem AppImage dessen Datei, sonst der volle Pfad des Programms.</summary>
     private static string Command
     {
         get
         {
-            var path = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "NetRadioLinux");
+            var path = AppImage.FilePath ?? Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "NetRadioLinux");
             if (path.StartsWith("/opt/netradio/", StringComparison.Ordinal) && File.Exists("/usr/bin/netradio")) { return "netradio"; }
-            // Exec-Regeln des Standards: in Anführungszeichen, darin " ` $ \ mit Backslash
-            return "\"" + string.Concat(path.Select(c => c is '"' or '`' or '$' or '\\' ? "\\" + c : c.ToString())) + "\"";
+            // Exec-Regeln des Standards: in Anführungszeichen, darin " ` $ \ mit Backslash; % verdoppelt
+            return "\"" + string.Concat(path.Select(c => c is '"' or '`' or '$' or '\\' ? "\\" + c : c == '%' ? "%%" : c.ToString())) + "\"";
         }
     }
 
